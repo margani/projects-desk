@@ -10,7 +10,7 @@ import { settleLimited } from './apps.mjs';
 
 const run = promisify(execFile);
 
-const COUNTS = 'query($o:String!,$n:String!){repository(owner:$o,name:$n){open:issues(states:OPEN){totalCount} closed:issues(states:CLOSED){totalCount}}}';
+const COUNTS = 'query($o:String!,$n:String!){repository(owner:$o,name:$n){hasIssuesEnabled open:issues(states:OPEN){totalCount} closed:issues(states:CLOSED){totalCount}}}';
 
 /** "owner/name" from an https GitHub URL; null for anything else. */
 export function repoSlug(url) {
@@ -23,11 +23,13 @@ const gh = async (args) => (await run('gh', args, { encoding: 'utf8', windowsHid
 /** Counts and the owner's open issues for one repo; throws when GitHub cannot answer. */
 export async function readRepo(slug, { ghImpl = gh } = {}) {
   const [owner, name] = slug.split('/');
-  const counts = JSON.parse(await ghImpl(['api', 'graphql', '-f', `query=${COUNTS}`, '-f', `o=${owner}`, '-f', `n=${name}`])).data?.repository;
-  const open = counts?.open?.totalCount;
-  const closed = counts?.closed?.totalCount;
+  const repo = JSON.parse(await ghImpl(['api', 'graphql', '-f', `query=${COUNTS}`, '-f', `o=${owner}`, '-f', `n=${name}`])).data?.repository;
+  const open = repo?.open?.totalCount;
+  const closed = repo?.closed?.totalCount;
   if (!Number.isInteger(open) || !Number.isInteger(closed)) throw new Error('no issue counts in the answer');
-  const mine = JSON.parse(await ghImpl(['issue', 'list', '-R', slug, '--state', 'open', '--assignee', '@me', '--limit', '100', '--json', 'title,url']));
+  // `gh issue list` exits non-zero when issues are off (common on forks), which
+  // reported a problem on every run (#51). There is nothing to list.
+  const mine = repo.hasIssuesEnabled === false ? [] : JSON.parse(await ghImpl(['issue', 'list', '-R', slug, '--state', 'open', '--assignee', '@me', '--limit', '100', '--json', 'title,url']));
   if (!Array.isArray(mine)) throw new Error('no issue list in the answer');
   return { open_issues: open, closed_issues: closed, owner_tasks: mine.map(({ title, url }) => ({ title, url })) };
 }
