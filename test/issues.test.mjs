@@ -60,3 +60,14 @@ test('applyIssues leaves a broken status entry alone and tolerates no data', () 
   assert.equal(applyIssues(bad, null), bad);
   assert.match(checkIssues({}), /no projects/);
 });
+
+test('a repo with issues disabled has no owner tasks and is not a problem', async () => {
+  // `gh issue list` refuses such a repo, which put a problem on every usage run (#51).
+  const ghImpl = async (args) => {
+    if (args[0] === 'api') return JSON.stringify({ data: { repository: { hasIssuesEnabled: false, open: { totalCount: 0 }, closed: { totalCount: 0 } } } });
+    throw new Error("the 'acme/fork' repository has disabled issues");
+  };
+  const out = await collectIssues([{ ok: true, data: { project: 'fork', repo_url: 'https://github.com/acme/fork' } }], { ghImpl, now: 0 });
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.projects.fork, { open_issues: 0, closed_issues: 0, owner_tasks: [] });
+});
