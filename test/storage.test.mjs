@@ -462,3 +462,29 @@ test('storage: a name lookup that fails under load is retried; a Cloudflare answ
     assert.ok(n <= 3, 'an answer from Cloudflare is not retried');
   } finally { Object.assign(CF_RETRY, keep); }
 });
+
+// A macOS host: its df has no -B1 and no --output (#55). Recorded on
+// 2026-12-02. APFS volumes share one container, so `/` alone says 14 GB used
+// while the disk holds far more: used is size minus available.
+const MAC_DF = `Filesystem     1024-blocks     Used Available Capacity  Mounted on
+/dev/disk3s1s1   482746452 13750700 403017652     4%    /
+`;
+
+test('collectStorage: a macOS ssh host is read with POSIX df, used space counted for the whole container', async () => {
+  const calls = [];
+  const exec = async (cmd, args) => {
+    calls.push(args.join(' '));
+    if (args.includes('-B1')) throw Object.assign(new Error('Command failed: ssh'), { code: 64, stdout: '', stderr: 'df: invalid option -- B\nusage: df [...]\n' });
+    return { stdout: MAC_DF };
+  };
+  const src = [{ name: 'mac', kind: 'ssh', host: 'mac', paths: [{ path: '/', name: 'System disk', kind: 'apfs' }, { path: '/Volumes/Gone', name: 'Gone' }] }];
+  const rows = (await collectStorage(src, { exec })).sources;
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /mac df -P -k -- \/ \/Volumes\/Gone$/);
+  assert.deepEqual(
+    { total: rows[0].total, used: rows[0].used, free: rows[0].free, kind: rows[0].kind, problem: rows[0].problem },
+    { total: 482746452 * 1024, used: (482746452 - 403017652) * 1024, free: 403017652 * 1024, kind: 'apfs', problem: null },
+  );
+  assert.equal(rows[0].percent, 16.5);
+  assert.equal(rows[1].problem, 'not mounted');
+});

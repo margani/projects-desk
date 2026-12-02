@@ -21,7 +21,8 @@ with no commit and no deploy.
   remotes, D1 and R2.
 - **A page per project**, with its owner tasks, issues and next steps.
 - **An installable app** (PWA) that also works on a phone.
-- **Claude Code sessions on demand** (optional, Linux only): open and close one
+- **Claude Code sessions on demand** (optional; from a Linux desk, on it or on
+  Linux and macOS machines over ssh): open and close one
   tmux session per project, reachable from your phone over Remote Control.
 
 There is no framework. The only dependency is `wrangler`.

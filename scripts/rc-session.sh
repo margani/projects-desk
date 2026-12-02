@@ -59,7 +59,7 @@ if [ -n "$latest" ]; then
 else
   # -n names the conversation itself: when the first Remote Control connection
   # failed at boot and was retried, the web list kept a random name
-  # (hm-pc-compiled-bengio) for the hub instead of "hub" (2026-11-13).
+  # (hm-pc-compiled-bengio) for the hub instead of its own (2026-11-13).
   cmd=(claude -n "$name" "--remote-control=$name" "$@")
   if [ -n "${RC_RESUME:-}" ]; then
     echo "rc-session: no earlier conversation for $name; starting a new one" >&2

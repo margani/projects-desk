@@ -23,9 +23,13 @@ export function remoteMachines(config, local = process.env.RC_MACHINE || 'claude
   return Object.keys(config?.machines ?? {}).filter((m) => m !== local);
 }
 
-/** The remote shell command: per status file, a marker line with its mtime, the file, an end marker. */
+/**
+ * The remote shell command: per status file, a marker line with its mtime, the
+ * file, an end marker. `find`, not a glob: macOS runs it in zsh, where a glob
+ * that matches nothing is an error (#56).
+ */
 export function remoteCommand(projectsDir) {
-  return `for f in "$HOME/${projectsDir}/projects-dashboard/status"/*.json; do [ -f "$f" ] || continue; p=$(basename "$f" .json); echo "@@FILE $p $(date -r "$f" +%s)"; cat "$f"; echo; echo "@@END"; done`;
+  return `find "$HOME/${projectsDir}/projects-dashboard/status/" -maxdepth 1 -type f -name '*.json' 2>/dev/null | while IFS= read -r f; do p=$(basename "$f" .json); echo "@@FILE $p $(date -r "$f" +%s)"; cat "$f"; echo; echo "@@END"; done`;
 }
 
 export function parseRemote(stdout) {

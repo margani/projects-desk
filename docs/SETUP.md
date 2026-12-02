@@ -315,6 +315,9 @@ The activity job finds each project's checkout under `~/projects`. Set
 `ACTIVITY_ROOTS` for other locations, separated by `;` on Windows and `:`
 elsewhere.
 
+An `ssh` source may be a Linux or a macOS host. macOS names no filesystem type,
+so set `"kind": "apfs"` on a path to show one.
+
 On Windows and macOS, the Storage tab's `local` source shows the disk holding
 each path you list, read through Node. An `ssh` or `rclone` source needs that
 program installed.
@@ -336,6 +339,10 @@ your phone over Remote Control. Sessions idle for 24 hours are closed, except
 those named in `RC_KEEP_OPEN`. Projects are the folders next to this repository
 unless you set `PROJECTS_DIR`. A coordinator session, `hub`, opens at login and
 hands work to the project sessions. Its instructions are in `hub/CLAUDE.md`.
+
+Every session is named `<project> on <machine>` (`my-project on claude`), the
+hub too; that is the name Remote Control shows and the one another session
+sends a message to. `rc.sh` itself takes the plain project name.
 
 ### Sessions on other computers
 
@@ -360,6 +367,24 @@ works without a prompt), `tmux`, `jq`, `claude`, `git`, `gh` logged in, a GPG si
 key if you sign commits, the project cloned under `projects_dir`, and the
 folder `<projects_dir>/projects-dashboard/status` (its sessions write their
 status files there). Code moves between machines through GitHub only.
+
+On macOS, also:
+
+- An ssh command gets a non-interactive shell, which does not read
+  `~/.zshrc`. Put the PATH in `~/.zshenv`, or `tmux` and `claude` are not
+  found:
+
+  ```sh
+  eval "$(/opt/homebrew/bin/brew shellenv zsh)"
+  export PATH="$HOME/.local/bin:$PATH"
+  ```
+
+- `tmux` comes from Homebrew (`brew install tmux`); the system's bash 3.2 and
+  BSD tools are enough for the scripts.
+- Claude Code asks some questions once per computer or folder ("trust this
+  folder", "Claude in Chrome extension detected"). `open` cannot answer them
+  and gives up after 150 seconds; answer once on that machine
+  (`tmux attach -t claude-rc`).
 
 Status files are written on the machine that runs the session. Before every
 sync, the desk copies every status file on every machine over ssh when the

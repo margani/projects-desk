@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, utimesSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pullRemoteStatus, remoteMachines, parseRemote } from '../scripts/lib/remote-status.mjs';
+import { pullRemoteStatus, remoteMachines, parseRemote, remoteCommand } from '../scripts/lib/remote-status.mjs';
 
 const config = { machines: { laptop: { ssh: 'laptop-alias', projects_dir: 'work' } } };
 const remoteOut = (files) => files.map(([p, mtime, text]) => `@@FILE ${p} ${mtime}\n${text}\n@@END\n`).join('');
@@ -27,7 +27,7 @@ test('remote status: a newer remote file is pulled and keeps its mtime', async (
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], 'ssh');
   assert.ok(calls[0][1].includes('BatchMode=yes') && calls[0][1].includes('laptop-alias'));
-  assert.match(calls[0][1].at(-1), /\$HOME\/work\/projects-dashboard\/status"\/\*\.json/);
+  assert.match(calls[0][1].at(-1), /^find "\$HOME\/work\/projects-dashboard\/status\/" .*-name '\*\.json'/);
   assert.deepEqual(readdirSync(dir), ['demo.json']);
 });
 
@@ -89,4 +89,27 @@ test('remote status: machines are asked in parallel, so two that are off cost on
   assert.equal(log.length, 2);
   assert.match(log[0], /^REMOTE a:/);
   assert.match(log[1], /^REMOTE b:/);
+});
+
+// macOS runs an ssh command in zsh, where a glob that matches nothing is an
+// error: every sync reported a Mac with no status file yet as failed (#56).
+test('the remote command works in sh and zsh, with and without status files', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, async (t) => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const shells = ['sh', 'zsh'].filter((s) => !spawnSync(s, ['-c', 'true']).error);
+  if (!shells.includes('zsh')) t.diagnostic('zsh is not installed: only sh was checked');
+  assert.ok(shells.length > 0);
+  for (const shell of shells) {
+    const home = mkdtempSync(join(tmpdir(), 'remote-cmd-'));
+    // -f: no startup files, so the owner's zsh options cannot change the result.
+    const run = () => execFileSync(shell, [...(shell === 'zsh' ? ['-f'] : []), '-c', remoteCommand('my-projects')], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    assert.equal(run(), '', `${shell}: no status folder`);
+    const status = join(home, 'my-projects', 'projects-dashboard', 'status');
+    mkdirSync(status, { recursive: true });
+    assert.equal(run(), '', `${shell}: empty status folder`);
+    writeFileSync(join(status, 'demo.json'), '{"a":1}');
+    assert.deepEqual(parseRemote(run()).map((f) => [f.project, f.text]), [['demo', '{"a":1}\n']], shell);
+  }
 });

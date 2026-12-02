@@ -129,10 +129,15 @@ info() { jq -r "$2" "$SESSIONS_DIR/$1.json" 2>/dev/null; }
 # Text typed in the prompt but not sent: the last line starting with ❯. A
 # fresh session shows a dim placeholder there (Try "refactor <filepath>"),
 # which is not a draft, so dim runs (ESC[2m … ESC[0m/ESC[22m) are dropped.
+# The control bytes come from the shell and every expression is basic POSIX:
+# BSD sed has no \x1b and no \| , so on macOS the placeholder stayed, `close`
+# refused every idle session, and the letters x c a 0 2 vanished from drafts.
+# LC_ALL=C matches bytes, whatever the screen holds.
 draft() {
+  local esc=$'\033' nbsp=$'\302\240'
   tmux capture-pane -e -p -t "$(window_of "$1")" 2>/dev/null |
-    sed 's/\x1b\[2m[^\x1b]*\x1b\[\(0\|22\)m//g; s/\x1b\[[0-9;]*m//g' |
-    grep '^❯' | tail -n1 | sed 's/^❯//; s/[[:space:]\xc2\xa0]//g'
+    LC_ALL=C sed "s/$esc\[2m[^$esc]*$esc\[0m//g; s/$esc\[2m[^$esc]*$esc\[22m//g; s/$esc\[[0-9;]*m//g" |
+    LC_ALL=C grep '^❯' | tail -n1 | LC_ALL=C sed "s/^❯//; s/$nbsp//g; s/[[:space:]]//g"
 }
 # Claude Code gives up for good when its first Remote Control connection fails
 # ("Session creation failed ... run /remote-control to reconnect"). Right after
@@ -262,11 +267,12 @@ cmd_where() {
 # The window's command. Every part is shell-quoted: tmux runs this string
 # through the shell. A non-empty second argument resumes.
 session_cmd() {
-  local p="$1" resume="${2:-}" shown="$1"
-  # On another machine the session is "<project> on <machine>", so the Remote
-  # Control list tells apart the same project on two computers. The tmux window
-  # keeps the plain project name, which every lookup here relies on.
-  [ "$LOCAL_MACHINE" != claude ] && shown="$p on $LOCAL_MACHINE"
+  local p="$1" resume="${2:-}"
+  # Every session, the hub too and on this machine too, is "<project> on
+  # <machine>", so the Remote Control list and ListAgents always say which
+  # computer it is on (#54). The tmux window keeps the plain project name,
+  # which every lookup here relies on.
+  local shown="$p on $LOCAL_MACHINE"
   printf '%s%s' "${resume:+RC_RESUME=1 }" "$(printf '%q ' "$REPO/scripts/rc-session.sh" "$shown" --permission-mode "$MODE")"
   printf '; exec "${SHELL:-bash}"'
 }

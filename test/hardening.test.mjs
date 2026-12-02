@@ -14,6 +14,8 @@ import { probeApp, collectApps, iconFromHtml, PROBE_CONCURRENCY, settleLimited }
 const root = fileURLToPath(new URL('..', import.meta.url));
 // These run the systemd and tmux scripts, which only exist for Linux.
 const linuxOnly = { skip: process.platform !== 'linux' && 'Linux-only script' };
+// rc.sh and rc-session.sh also run on macOS (#53); only Windows has no bash.
+const unixOnly = { skip: process.platform === 'win32' && 'rc.sh needs bash' };
 
 test('the Desktop never shows another site inside the dashboard (windows removed 2026-10-31)', () => {
   const js = readFileSync(join(root, 'src/client.js'), 'utf8');
@@ -195,21 +197,22 @@ function openable(name, { dir, work }) {
   // rc.sh refuses to load without tmux; the build machine has none.
   const bin = stubBin(dir, { tmux: 'exit 0' });
   const script = `set -uo pipefail
-source <(sed -n '1,/^case "\${1:-}" in/p' "${join(root, 'scripts/rc.sh')}" | sed '$d')
+sed -n '1,/^case "\${1:-}" in/p' "${join(root, 'scripts/rc.sh')}" | sed '$d' > "${join(dir, 'rc-functions.sh')}"
+source "${join(dir, 'rc-functions.sh')}"
 if openable "$1"; then echo yes; else echo no; fi`;
   return spawnSync('bash', ['-c', script, 'x', name], {
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PROJECTS_DIR: work, RC_STATUS_DIR: join(dir, 'status'), CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8',
   }).stdout.trim() || 'rc.sh did not load';
 }
 
-test('rc.sh: only plain folder names can be opened', linuxOnly, () => {
+test('rc.sh: only plain folder names can be opened', unixOnly, () => {
   const fx = rcFixture();
   assert.equal(openable('plain-name', fx), 'yes');
   assert.equal(openable("odd'name", fx), 'no', 'a quote would break out of the window command');
   assert.equal(openable('--some-option', fx), 'no', 'a leading dash would become a claude option');
 });
 
-test('rc-session.sh: the name is bound to --remote-control and a dash name is refused', linuxOnly, () => {
+test('rc-session.sh: the name is bound to --remote-control and a dash name is refused', unixOnly, () => {
   const dir = mkdtempSync(join(tmpdir(), 'rc-session-'));
   const run = (name) => spawnSync('bash', [join(root, 'scripts/rc-session.sh'), name, '--permission-mode', 'auto'], {
     cwd: dir, env: { ...process.env, RC_DRY_RUN: '1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8',
@@ -217,6 +220,8 @@ test('rc-session.sh: the name is bound to --remote-control and a dash name is re
   const ok = run('demo');
   assert.equal(ok.status, 0);
   assert.match(ok.stdout, /--remote-control=demo /);
+  // Every session name has spaces now (#54): it must stay one argument.
+  assert.match(run('demo on claude').stdout, /-n demo\\ on\\ claude --remote-control=demo\\ on\\ claude /);
   const bad = run('--some-option');
   assert.equal(bad.status, 64);
   assert.equal(bad.stdout, '');
