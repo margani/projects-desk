@@ -143,3 +143,7 @@ npx wrangler dev --local --persist-to /tmp/desk-d1
 - Use interactive `claude --remote-control`, never server mode
   (`claude remote-control`). With "Require trusted devices" on, server mode cannot
   create a session.
+- macOS is not Linux over ssh: bash is 3.2 (`source <(...)` reads nothing),
+  sed has no `\x1b` or `\|`, df has no `-B1`, and an ssh command runs in zsh,
+  where an unmatched glob is an error. The Linux-only `rc.sh` tests hid all of
+  it (#53, #55, #56). Tests of what runs on another machine run on macOS too.

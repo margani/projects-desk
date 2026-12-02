@@ -135,10 +135,10 @@ export function laptopRows(dfText, { group = 'Laptop', exclude = [] } = {}) {
  * drive is "not mounted". `kind` names a filesystem df only calls fuseblk
  * (NTFS through ntfs-3g).
  */
-export function remoteDfRows(dfText, paths, group) {
+export function remoteDfRows(dfText, paths, group, parse = parseDf) {
   let parsed = [];
   try {
-    parsed = parseDf(dfText);
+    parsed = parse(dfText);
   } catch {
     // A missing path makes df exit 1 with no lines for it; handled below.
   }
@@ -215,6 +215,24 @@ export function r2Row(buckets, groups, { group = 'Cloudflare R2', name }) {
 const failed = (group, names, kind, problem) => names.map((name) => ({
   group, name, kind, total: null, used: null, free: null, trashed: null, percent: null, problem,
 }));
+
+/**
+ * Parses POSIX `df -P -k`, the form a macOS host understands (#55). It names no
+ * filesystem type. APFS volumes share their container's space and the `Used`
+ * column counts one volume only (14 GB for `/` on a disk with 80 GB taken), so
+ * used is size minus available.
+ */
+export function parsePosixDf(text) {
+  const lines = text.split('\n').filter((l) => l.trim());
+  if (!lines.length || !/^Filesystem\s/.test(lines[0])) throw new Error('df printed no header');
+  return lines.slice(1).map((line) => {
+    const m = line.match(/^(.+?)\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+(\/.*)$/);
+    if (!m) throw new Error(`df line not understood: ${line.slice(0, 80)}`);
+    const total = Number(m[2]) * 1024;
+    const free = Number(m[4]) * 1024;
+    return { source: m[1], fstype: 'disk', total, used: total - free, free, target: m[5].trim() };
+  });
+}
 
 /** `cfapi` (read token) → parsed JSON; it exits 1 and still prints JSON when success is false. */
 // usage-sync starts every collector at once, and under that burst the local
@@ -333,13 +351,26 @@ const COLLECTORS = {
 
   async ssh(src, { exec }) {
     const target = src.user ? `${src.user}@${src.host}` : src.host;
-    const args = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', target, 'df', '-B1', '--output=source,fstype,size,used,avail,target', '--', ...src.paths.map((p) => p.path)];
+    const df = async (options, parse) => {
+      const args = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', target, 'df', ...options, '--', ...src.paths.map((p) => p.path)];
+      try {
+        const { stdout } = await exec('ssh', args, { timeout: TIMEOUTS.ssh });
+        return remoteDfRows(stdout, src.paths, src.name, parse);
+      } catch (err) {
+        // Exit 1 with output: df ran, but a path is missing (so not mounted).
+        if (err.code === 1 && err.stdout && /^Filesystem/.test(err.stdout)) return remoteDfRows(err.stdout, src.paths, src.name, parse);
+        throw err;
+      }
+    };
     try {
-      const { stdout } = await exec('ssh', args, { timeout: TIMEOUTS.ssh });
-      return remoteDfRows(stdout, src.paths, src.name);
+      try {
+        return await df(['-B1', '--output=source,fstype,size,used,avail,target'], parseDf);
+      } catch (err) {
+        // BSD df (macOS) refuses the GNU options.
+        if (!/df: (invalid|illegal|unrecognized) option/.test(err.stderr ?? '')) throw err;
+        return await df(['-P', '-k'], parsePosixDf);
+      }
     } catch (err) {
-      // Exit 1 with output: df ran, but a path is missing (so not mounted).
-      if (err.code === 1 && err.stdout && /^Filesystem/.test(err.stdout)) return remoteDfRows(err.stdout, src.paths, src.name);
       return failed(src.name, src.paths.map((p) => p.name ?? p.path), 'disk', explain(err, src.host));
     }
   },
