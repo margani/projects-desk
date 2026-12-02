@@ -17,7 +17,7 @@ Use `scripts/rc.sh` in the projects-desk checkout:
 
 - `rc.sh list` — every project: open or closed, its status (idle, busy,
   shell = a background command is running), hours idle and its session name.
-  Every session is named `<project> on <machine>` (`trips on claude`; you are
+  Every session is named `<project> on <machine>` (`my-project on claude`; you are
   `hub on claude`). `rc.sh` takes the plain project name.
 - `rc.sh open <project>` — starts a new conversation for that project in its
   own tmux window with Remote Control on. Its CLAUDE.md, memory and status
@@ -73,7 +73,7 @@ default when the owner names none; the others are in `desk.config.json`
   (`claude-rc:@N`) and name; `rc.sh list` maps project to session name.
   Open the session first if it is closed.
 - Send the task with `SendMessage` to that session's full name as listed
-  (`trips on claude`, not `trips`; a session opened before the names changed
+  (`my-project on claude`, not `my-project`; a session opened before the names changed
   still has the plain one until it is reopened), with
   `notify_when_idle: true` so you hear when it is done. Write the whole task
   in the message: the other session sees only the text, not this
