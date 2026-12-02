@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const RC = fileURLToPath(new URL('../scripts/rc.sh', import.meta.url));
 // rc.sh needs bash and tmux, so there is no Windows version. macOS runs these
 // too: its bash 3.2 and BSD tools differ, and Linux-only tests let `close`
-// refuse every idle session on a Mac (#).
+// refuse every idle session on a Mac (#53).
 const unixOnly = { skip: process.platform === 'win32' && 'rc.sh needs bash' };
 const ESC = '\x1b';
 
