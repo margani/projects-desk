@@ -61,7 +61,9 @@ without an Access login.
 Antigravity CLI) instead of Claude Code, which stays the default. It starts agy
 in a window of its own tmux session, `agy-rc`, and prints the
 `https://antigravity.google.com/r/<id>` link that lets you watch and drive the
-session from the browser. `rc.sh list` shows both kinds, with an AGENT column,
+session from the browser. It then sends `/rename <project> on <machine>`, so the
+conversation is named like a Claude Code session; a session that was already
+open is left alone. `rc.sh list` shows both kinds, with an AGENT column,
 and `rc.sh close --force --agent agy <project>` ends an agy session (agy does not say
 whether it is working, so a plain `close` refuses; `--agent agy` matters when the
 project also has a Claude Code session, which `close` picks otherwise). The link stays the same
@@ -82,7 +84,8 @@ agy is missing or signed out.
    `"agy": { "model": "<id>" }`. Quota is per model, so one can be used up while
    another still works.
 4. A folder agy has not seen asks "Do you trust this folder"; `open` then exits
-   with code 3 and names the tmux window where you answer it.
+   with code 3 and names the tmux window where you answer it. Run `open` again
+   afterwards, so the session gets its name.
 
 agy reads `AGENTS.md` and `GEMINI.md` from the project folder, but not
 `CLAUDE.md` (tested with agy 1.5.15). A project that should instruct both needs

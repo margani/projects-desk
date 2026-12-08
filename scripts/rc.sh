@@ -16,6 +16,8 @@
 #                                 instead; Claude Code stays the default. It
 #                                 runs in its own tmux session `agy-rc`, and
 #                                 the model is `agy.model` in desk.config.json.
+#                                 The conversation is renamed to
+#                                 "<project> on <machine>".
 #                                 agy must be installed and signed in already
 #                                 (README, "Sessions with agy"); idle-close
 #                                 never touches it, as agy has no session file.
@@ -182,6 +184,26 @@ agy_link() {
     { grep -oE 'https://antigravity\.google\.com/r/[A-Za-z0-9-]+' || true; } | tail -n1
 }
 agy_trust_prompt() { tmux capture-pane -p -t "$(agy_window_of "$1")" 2>/dev/null | grep -q 'trust this folder'; }
+# Set on a window this script created until its conversation is named, so a
+# session that was already open (maybe mid-turn) is never typed into.
+agy_unnamed() { [ "$(tmux show-options -wqv -t "$(agy_window_of "$1")" @rc_unnamed 2>/dev/null)" = 1 ]; }
+# agy names a conversation at random; give it the name a Claude session has
+# (#54), so the Remote Control list says which project and computer it is.
+# One attempt: a later retry could type into a session already in use.
+agy_name() {
+  local win shown="$1 on $LOCAL_MACHINE"
+  win="$(agy_window_of "$1")"
+  tmux set-option -wu -t "$win" @rc_unnamed
+  tmux send-keys -t "$win" C-u
+  tmux send-keys -t "$win" -l "/rename $shown"
+  tmux send-keys -t "$win" Enter
+  for _ in $(seq 10); do
+    sleep 1
+    # Not grep -q: under pipefail its early exit can fail the whole pipe.
+    tmux capture-pane -p -J -t "$win" 2>/dev/null | grep -F "Conversation renamed to: $shown" >/dev/null && return 0
+  done
+  echo "$1: agy did not confirm the name '$shown'; type /rename $shown in tmux window $AGY_SESSION:$1" >&2
+}
 agy_model() { jq -r '.agy.model // empty' "$CONFIG" 2>/dev/null; }
 # agy is a prerequisite, like Claude Code: never installed or signed in here.
 # `agy models` needs a sign-in and sends no prompt: it exits 1 when signed out
@@ -288,26 +310,29 @@ cmd_open_agy() {
   [ -n "$model" ] || die "no model for agy: set \"agy\": {\"model\": \"<id>\"} in $CONFIG (ids: agy models)"
   [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "agy.model '$model' is not a plain model id"
   dir="$(dir_of "$p")"
-  if [ -n "$(agy_pid "$p")" ]; then
+  if [ -z "$(agy_pid "$p")" ]; then
+    win="$(agy_window_of "$p")"; [ -n "$win" ] && tmux kill-window -t "$win"
+    local run
+    run="$(printf '%q ' agy --remote-control --model "$model"; printf '; exec "${SHELL:-bash}"')"
+    if tmux has-session -t "$AGY_SESSION" 2>/dev/null; then
+      tmux new-window -d -t "$AGY_SESSION" -n "$p" -c "$dir" "$run"
+    else
+      tmux new-session -d -s "$AGY_SESSION" -n "$p" -c "$dir" "$run"
+    fi
+    tmux set-option -w -t "$(agy_window_of "$p")" @rc_unnamed 1
+  elif ! agy_unnamed "$p"; then
     echo "$p is already open with agy: $(agy_link "$p")"
     return 0
-  fi
-  win="$(agy_window_of "$p")"; [ -n "$win" ] && tmux kill-window -t "$win"
-  local run
-  run="$(printf '%q ' agy --remote-control --model "$model"; printf '; exec "${SHELL:-bash}"')"
-  if tmux has-session -t "$AGY_SESSION" 2>/dev/null; then
-    tmux new-window -d -t "$AGY_SESSION" -n "$p" -c "$dir" "$run"
-  else
-    tmux new-session -d -s "$AGY_SESSION" -n "$p" -c "$dir" "$run"
   fi
   for _ in $(seq 60); do
     sleep 1
     if agy_trust_prompt "$p"; then
-      echo "$p is waiting at agy's \"trust this folder\" prompt; answer it in tmux window $AGY_SESSION:$p" >&2
+      echo "$p is waiting at agy's \"trust this folder\" prompt; answer it in tmux window $AGY_SESSION:$p, then run this open again to name the session" >&2
       return 3
     fi
     link="$(agy_link "$p")"
     if [ -n "$link" ]; then
+      if agy_unnamed "$p"; then agy_name "$p"; fi
       echo "$p is open with agy: $link"
       return 0
     fi

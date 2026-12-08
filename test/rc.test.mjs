@@ -351,3 +351,44 @@ test('rc.sh: a remote run keeps the agent name out of the project argument', uni
   assert.equal(r.status, 0);
   assert.match(r.log, /open --agent agy demo/);
 });
+
+// A tmux that keeps the window option and answers /rename, so the whole
+// `open --agent agy` path runs without agy (#60).
+const AGY_TMUX = `
+tmux() {
+  case "$1" in
+    has-session) return 0 ;;
+    new-window|new-session) : > "$PROJECTS_DIR/window" ;;
+    list-windows) [ -e "$PROJECTS_DIR/window" ] && echo '@1 demo' ;;
+    set-option) case "$*" in *-wu*) rm -f "$PROJECTS_DIR/unnamed" ;; *) : > "$PROJECTS_DIR/unnamed" ;; esac ;;
+    show-options) [ -e "$PROJECTS_DIR/unnamed" ] && echo 1 ;;
+    capture-pane)
+      if [ -e "$PROJECTS_DIR/untrusted" ]; then echo '> Yes, I trust this folder'; return; fi
+      echo 'https://antigravity.google.com/r/abc-v2'
+      [ -e "$PROJECTS_DIR/typed" ] && sed -n 's|^/rename |  Conversation renamed to: |p' "$PROJECTS_DIR/typed" ;;
+    send-keys) case "$*" in *' -l '*) echo "\${@: -1}" >> "$PROJECTS_DIR/typed" ;; esac ;;
+  esac
+}
+agy_ready() { :; }; agy_model() { echo some-model; }; sleep() { :; }
+agy_pid() { [ -e "$PROJECTS_DIR/window" ] && echo 4242; }
+typed() { cat "$PROJECTS_DIR/typed" 2>/dev/null || echo nothing; }
+`;
+const agyOpen = (snippet) => rc(`${AGY_TMUX}\n${snippet}`, { folders: { demo: ['.git'] } });
+
+test('rc.sh: a new agy session is renamed to "<project> on <machine>", once', unixOnly, () => {
+  const out = agyOpen('cmd_open_agy demo 2>&1; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /demo is open with agy: https:/);
+  assert.match(out, /demo is already open with agy/);
+  assert.deepEqual(out.split('\n').filter((l) => l.startsWith('/rename')), ['/rename demo on claude']);
+});
+
+test('rc.sh: an agy session held at the trust prompt is renamed by the next open, never before', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/untrusted"; ( cmd_open_agy demo ) 2>&1; echo "exit $?"; typed; rm "$PROJECTS_DIR/untrusted"; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /trust this folder.*run this open again[^\n]*\nexit 3\nnothing\n/);
+  assert.match(out, /\/rename demo on claude$/);
+});
+
+test('rc.sh: an agy session that was already open is never typed into', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/window"; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /already open with agy.*\nnothing$/);
+});
