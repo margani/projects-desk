@@ -449,3 +449,16 @@ test('rc.sh: a late open on a used daemon-mode session answers at once', unixOnl
   const out = agyOpen(': > "$PROJECTS_DIR/daemon"; : > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/nolink"; echo "> a draft" > "$PROJECTS_DIR/used"; n=0; sleep() { n=$((n+1)); }; cmd_open_agy demo 2>&1; echo "waits $n"; typed');
   assert.match(out, /already open with agy.*\nwaits 1\nnothing$/);
 });
+
+test('rc.sh: a late open on a used --remote-control session still prints its link', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; echo "> a draft" > "$PROJECTS_DIR/used"; cmd_open_agy demo 2>&1');
+  assert.match(out, /already open with agy: https:\/\/antigravity\.google\.com\/r\/abc-v2$/);
+});
+
+test('rc.sh: a name agy did not confirm is not reported as set', unixOnly, () => {
+  // send-keys is dropped, so "Conversation renamed to" never appears.
+  const out = agyOpen(': > "$PROJECTS_DIR/daemon"; eval "$(declare -f tmux | sed "1s/tmux/fake_tmux/")"; tmux() { [ "$1" = send-keys ] || fake_tmux "$@"; }; cmd_open_agy demo 2>&1');
+  assert.match(out, /did not confirm the name/);
+  assert.match(out, /demo is open with agy \(not renamed\) under machine claude/);
+  assert.doesNotMatch(out, /with agy: "demo on claude"/);
+});

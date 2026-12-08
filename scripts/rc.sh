@@ -226,6 +226,7 @@ agy_name() {
     tmux capture-pane -p -J -t "$win" 2>/dev/null | grep -F "Conversation renamed to: $shown" >/dev/null && return 0
   done
   echo "$1: agy did not confirm the name '$shown'; type /rename $shown in tmux window $AGY_SESSION:$1" >&2
+  return 1
 }
 agy_model() { jq -r '.agy.model // empty' "$CONFIG" 2>/dev/null; }
 # agy is a prerequisite, like Claude Code: never installed or signed in here.
@@ -326,7 +327,7 @@ session_cmd() {
 # and where to reach it printed once agy is up. A new folder waits
 # at agy's trust prompt, exit code 3 as for Claude Code.
 cmd_open_agy() {
-  local p="$1" dir model win link new="" status daemon="" at
+  local p="$1" dir model win link new="" status daemon="" at unnamed_at
   { openable "$p" && [ "$p" != hub ]; } || die "no project folder '$p' in $PROJECTS_DIR for agy (a project has a status file, a git repo or a CLAUDE.md)"
   agy_ready
   model="$(agy_model)"
@@ -364,15 +365,18 @@ cmd_open_agy() {
     link=""
     if [ -n "$daemon" ]; then
       agy_footer "$p" || continue
-      at=": \"$p on $LOCAL_MACHINE\" under machine $(agy_daemon_name "$status") at https://antigravity.google.com"
+      unnamed_at="under machine $(agy_daemon_name "$status") at https://antigravity.google.com"
+      at=": \"$p on $LOCAL_MACHINE\" $unnamed_at"
+      unnamed_at=" (not renamed) $unnamed_at"
     else
       link="$(agy_link "$p")"
       [ -n "$link" ] || continue
       at=": $link"
+      unnamed_at=" (not renamed): $link"
     fi
     # A later open names it only if nobody has used it since.
     if agy_unnamed "$p" && { [ -n "$new" ] || agy_fresh "$p"; }; then
-      agy_name "$p"
+      agy_name "$p" || at="$unnamed_at"
     elif [ -z "$new" ]; then
       tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
       echo "$p is already open with agy$(agy_at "$p")"
@@ -384,7 +388,7 @@ cmd_open_agy() {
   # An older window that no longer looks like a start is running, not failed.
   if [ -z "$new" ]; then
     tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
-    echo "$p is already open with agy (not renamed)"
+    echo "$p is already open with agy$(agy_at "$p")"
     return 0
   fi
   echo "$p was not ready in agy within 60 s; see tmux window $AGY_SESSION:$p" >&2
