@@ -351,3 +351,114 @@ test('rc.sh: a remote run keeps the agent name out of the project argument', uni
   assert.equal(r.status, 0);
   assert.match(r.log, /open --agent agy demo/);
 });
+
+// A tmux that keeps the window option and answers /rename, so the whole
+// `open --agent agy` path runs without agy (#60).
+const AGY_TMUX = `
+tmux() {
+  case "$1" in
+    has-session) return 0 ;;
+    new-window|new-session) : > "$PROJECTS_DIR/window"; echo "\${@: -1}" > "$PROJECTS_DIR/launch" ;;
+    list-windows) [ -e "$PROJECTS_DIR/window" ] && echo '@1 demo' ;;
+    set-option) case "$*" in *-wu*) rm -f "$PROJECTS_DIR/unnamed" ;; *) : > "$PROJECTS_DIR/unnamed" ;; esac ;;
+    show-options) [ -e "$PROJECTS_DIR/unnamed" ] && echo 1 ;;
+    capture-pane)
+      if [ -e "$PROJECTS_DIR/untrusted" ]; then echo '> Yes, I trust this folder'; return; fi
+      [ -e "$PROJECTS_DIR/scrolled" ] || echo '  Antigravity CLI 1.5.26'
+      if [ ! -e "$PROJECTS_DIR/daemon" ] && [ ! -e "$PROJECTS_DIR/nolink" ]; then
+        echo 'https://antigravity.google.com/r/abc-v2'
+        echo '> /remote-control'
+      fi
+      [ -e "$PROJECTS_DIR/nolink" ] || echo '? for shortcuts      auto'
+      printf '\\033[94m>\\033[39m \\033[90ma grey placeholder\\033[39m\\n'
+      cat "$PROJECTS_DIR/used" 2>/dev/null
+      if [ -e "$PROJECTS_DIR/typed" ]; then sed -n 's|^/rename |  Conversation renamed to: |p' "$PROJECTS_DIR/typed"; fi ;;
+    send-keys) case "$*" in *' -l '*) echo "\${@: -1}" >> "$PROJECTS_DIR/typed" ;; esac ;;
+  esac
+}
+agy() { echo "$*" >> "$PROJECTS_DIR/agy-calls"; if [ -e "$PROJECTS_DIR/daemon" ]; then echo 'Daemon status: active'; echo 'Instance name: claude (find it at x)'; else echo 'Daemon status: inactive'; fi; }
+agy_ready() { :; }; agy_model() { echo some-model; }; sleep() { :; }
+agy_pid() { [ -e "$PROJECTS_DIR/window" ] && echo 4242; }
+typed() { cat "$PROJECTS_DIR/typed" 2>/dev/null || echo nothing; }
+`;
+const agyOpen = (snippet) => rc(`${AGY_TMUX}\n${snippet}`, { folders: { demo: ['.git'] } });
+
+test('rc.sh: a new agy session is renamed to "<project> on <machine>", once', unixOnly, () => {
+  const out = agyOpen('cmd_open_agy demo 2>&1; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /demo is open with agy: https:/);
+  assert.match(out, /demo is already open with agy/);
+  assert.deepEqual(out.split('\n').filter((l) => l.startsWith('/rename')), ['/rename demo on claude']);
+});
+
+test('rc.sh: an agy session held at the trust prompt is renamed by the next open, never before', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/untrusted"; ( cmd_open_agy demo ) 2>&1; echo "exit $?"; typed; rm "$PROJECTS_DIR/untrusted"; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /trust this folder.*run this open again[^\n]*\nexit 3\nnothing\n/);
+  assert.match(out, /\/rename demo on claude$/);
+});
+
+test('rc.sh: an agy session that was already open is never typed into', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/window"; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /already open with agy.*\nnothing$/);
+});
+
+// The marker can outlive the fresh session: the prompt is answered, the
+// session is used for hours, and only then `open` runs again (#60).
+test('rc.sh: a late open never types into an agy session that was used meanwhile', unixOnly, () => {
+  for (const used of ['> fix the bug', '> half a draft']) {
+    const out = agyOpen(`: > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; echo '${used}' > "$PROJECTS_DIR/used"; cmd_open_agy demo 2>&1; typed`);
+    assert.match(out, /already open with agy.*\nnothing$/, used);
+  }
+});
+
+test('rc.sh: an unnamed agy window whose link scrolled away is still just open', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/nolink"; cmd_open_agy demo 2>&1; echo "exit $?"; typed; [ -e "$PROJECTS_DIR/unnamed" ] || echo cleared');
+  assert.match(out, /already open with agy.*\nexit 0\nnothing\ncleared$/);
+});
+
+// Escape and C-u in one send-keys reach agy as a single Alt+Ctrl+U, so a draft
+// stayed and was submitted as a prompt with "/exit" on its end.
+test('rc.sh: closing agy sends Escape on its own before clearing the line', unixOnly, () => {
+  const out = rc('tmux() { case "$1" in send-keys) shift 3; echo "$*" ;; list-windows) echo "@1 demo" ;; esac; }; sleep() { :; }; agy_pid() { echo 999999999; }; close_agy demo 1');
+  assert.deepEqual(out.split('\n').slice(0, 2), ['Escape', 'C-u']);
+});
+
+// `--remote-control` registers every session as its own randomly named machine;
+// with the daemon running, a plain launch lists it under the daemon's machine.
+test('rc.sh: with the agy daemon active, open launches without --remote-control and needs no link', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/daemon"; cmd_open_agy demo 2>&1; cat "$PROJECTS_DIR/launch"; typed; cat "$PROJECTS_DIR/agy-calls"');
+  assert.match(out, /demo is open with agy: "demo on claude" under machine claude/);
+  assert.match(out, /^agy --model some-model /m);
+  assert.doesNotMatch(out, /--remote-control/);
+  assert.match(out, /^\/rename demo on claude$/m);
+  assert.deepEqual(out.split('\n').filter((l) => l.startsWith('remote-control')), ['remote-control status'], 'only reads the daemon');
+});
+
+test('rc.sh: without an agy daemon, open keeps --remote-control and starts no daemon', unixOnly, () => {
+  const out = agyOpen('cmd_open_agy demo 2>&1; cat "$PROJECTS_DIR/launch" "$PROJECTS_DIR/agy-calls"');
+  assert.match(out, /^agy --remote-control --model some-model /m);
+  assert.doesNotMatch(out, /remote-control (start|stop)/);
+});
+
+test('rc.sh: a late open leaves a daemon-mode session whose start has scrolled away', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/daemon"; : > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/scrolled"; cmd_open_agy demo 2>&1; typed');
+  assert.match(out, /already open with agy.*\nnothing$/);
+});
+
+// A draft hides agy's footer, so a late open waited the full 60 s for it.
+test('rc.sh: a late open on a used daemon-mode session answers at once', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/daemon"; : > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/nolink"; echo "> a draft" > "$PROJECTS_DIR/used"; n=0; sleep() { n=$((n+1)); }; cmd_open_agy demo 2>&1; echo "waits $n"; typed');
+  assert.match(out, /already open with agy.*\nwaits 1\nnothing$/);
+});
+
+test('rc.sh: a late open on a used --remote-control session still prints its link', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; echo "> a draft" > "$PROJECTS_DIR/used"; cmd_open_agy demo 2>&1');
+  assert.match(out, /already open with agy: https:\/\/antigravity\.google\.com\/r\/abc-v2$/);
+});
+
+test('rc.sh: a name agy did not confirm is not reported as set', unixOnly, () => {
+  // send-keys is dropped, so "Conversation renamed to" never appears.
+  const out = agyOpen(': > "$PROJECTS_DIR/daemon"; eval "$(declare -f tmux | sed "1s/tmux/fake_tmux/")"; tmux() { [ "$1" = send-keys ] || fake_tmux "$@"; }; cmd_open_agy demo 2>&1');
+  assert.match(out, /did not confirm the name/);
+  assert.match(out, /demo is open with agy \(not renamed\) under machine claude/);
+  assert.doesNotMatch(out, /with agy: "demo on claude"/);
+});
