@@ -184,6 +184,16 @@ agy_link() {
     { grep -oE 'https://antigravity\.google\.com/r/[A-Za-z0-9-]+' || true; } | tail -n1
 }
 agy_trust_prompt() { tmux capture-pane -p -t "$(agy_window_of "$1")" 2>/dev/null | grep -q 'trust this folder'; }
+# With `agy remote-control` running, a plain agy is listed under that one
+# machine; --remote-control would register the session as a machine of its own
+# with a random name. Read only: this script never starts a daemon. The exit
+# code is 0 either way, so the line is what tells.
+agy_daemon() { agy remote-control status 2>/dev/null; }
+agy_daemon_name() { sed -n 's/^Instance name: \([A-Za-z0-9._-]*\) (.*/\1/p' <<<"$1"; }
+# What an open session is reached by: its link, or nothing under a daemon.
+agy_at() { local link; link="$(agy_link "$1")"; [ -z "$link" ] || printf ': %s' "$link"; }
+agy_banner() { tmux capture-pane -p -t "$(agy_window_of "$1")" 2>/dev/null | grep -F 'Antigravity CLI' >/dev/null; }
+agy_footer() { tmux capture-pane -p -t "$(agy_window_of "$1")" 2>/dev/null | grep -F '? for shortcuts' >/dev/null; }
 # Set on a window this script created until its conversation is named, so a
 # session that was already open (maybe mid-turn) is never typed into.
 agy_unnamed() { [ "$(tmux show-options -wqv -t "$(agy_window_of "$1")" @rc_unnamed 2>/dev/null)" = 1 ]; }
@@ -193,6 +203,8 @@ agy_fresh() {
   local esc=$'\033' screen
   # A screen that cannot be read counts as used.
   screen="$(tmux capture-pane -e -p -t "$(agy_window_of "$1")" 2>/dev/null)" || return 1
+  # The banner gone means output has scrolled: it was used.
+  [[ "$screen" == *"Antigravity CLI"* ]] || return 1
   ! printf '%s\n' "$screen" |
     LC_ALL=C sed "s/$esc\[90m[^$esc]*$esc\[39m//g; s/$esc\[[0-9;]*m//g" |
     LC_ALL=C grep '^> *[^ ]' | LC_ALL=C grep -v '^> /remote-control *$' >/dev/null
@@ -311,21 +323,24 @@ session_cmd() {
 }
 
 # Opens a project with agy: its own tmux session, the model from the config,
-# and the Remote Control link printed once agy shows it. A new folder waits
+# and where to reach it printed once agy is up. A new folder waits
 # at agy's trust prompt, exit code 3 as for Claude Code.
 cmd_open_agy() {
-  local p="$1" dir model win link new=""
+  local p="$1" dir model win link new="" status daemon="" at
   { openable "$p" && [ "$p" != hub ]; } || die "no project folder '$p' in $PROJECTS_DIR for agy (a project has a status file, a git repo or a CLAUDE.md)"
   agy_ready
   model="$(agy_model)"
   [ -n "$model" ] || die "no model for agy: set \"agy\": {\"model\": \"<id>\"} in $CONFIG (ids: agy models)"
   [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "agy.model '$model' is not a plain model id"
   dir="$(dir_of "$p")"
+  status="$(agy_daemon)"
+  local flags=(--remote-control)
+  if grep -qx 'Daemon status: active' <<<"$status"; then daemon=1; flags=(); fi
   if [ -z "$(agy_pid "$p")" ]; then
     new=1
     win="$(agy_window_of "$p")"; [ -n "$win" ] && tmux kill-window -t "$win"
     local run
-    run="$(printf '%q ' agy --remote-control --model "$model"; printf '; exec "${SHELL:-bash}"')"
+    run="$(printf '%q ' agy ${flags[@]+"${flags[@]}"} --model "$model"; printf '; exec "${SHELL:-bash}"')"
     if tmux has-session -t "$AGY_SESSION" 2>/dev/null; then
       tmux new-window -d -t "$AGY_SESSION" -n "$p" -c "$dir" "$run"
     else
@@ -333,7 +348,7 @@ cmd_open_agy() {
     fi
     tmux set-option -w -t "$(agy_window_of "$p")" @rc_unnamed 1
   elif ! agy_unnamed "$p"; then
-    echo "$p is already open with agy: $(agy_link "$p")"
+    echo "$p is already open with agy$(agy_at "$p")"
     return 0
   fi
   for _ in $(seq 60); do
@@ -342,27 +357,37 @@ cmd_open_agy() {
       echo "$p is waiting at agy's \"trust this folder\" prompt; answer it in tmux window $AGY_SESSION:$p, then run this open again to name the session" >&2
       return 3
     fi
-    link="$(agy_link "$p")"
-    if [ -n "$link" ]; then
-      # A later open names it only if nobody has used it since.
-      if agy_unnamed "$p" && { [ -n "$new" ] || agy_fresh "$p"; }; then
-        agy_name "$p"
-      elif [ -z "$new" ]; then
-        tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
-        echo "$p is already open with agy: $link"
-        return 0
-      fi
-      echo "$p is open with agy: $link"
+    # An older window with something typed is in use: nothing to wait for (a
+    # draft even hides the footer).
+    if [ -z "$new" ] && agy_banner "$p" && ! agy_fresh "$p"; then break; fi
+    # Up: the prompt's footer under a daemon, else the Remote Control link.
+    link=""
+    if [ -n "$daemon" ]; then
+      agy_footer "$p" || continue
+      at=": \"$p on $LOCAL_MACHINE\" under machine $(agy_daemon_name "$status") at https://antigravity.google.com"
+    else
+      link="$(agy_link "$p")"
+      [ -n "$link" ] || continue
+      at=": $link"
+    fi
+    # A later open names it only if nobody has used it since.
+    if agy_unnamed "$p" && { [ -n "$new" ] || agy_fresh "$p"; }; then
+      agy_name "$p"
+    elif [ -z "$new" ]; then
+      tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
+      echo "$p is already open with agy$(agy_at "$p")"
       return 0
     fi
+    echo "$p is open with agy$at"
+    return 0
   done
-  # An older window whose link has scrolled away is running, not failed.
+  # An older window that no longer looks like a start is running, not failed.
   if [ -z "$new" ]; then
     tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
-    echo "$p is already open with agy (not renamed: no link on its screen)"
+    echo "$p is already open with agy (not renamed)"
     return 0
   fi
-  echo "$p did not print an agy Remote Control link within 60 s; see tmux window $AGY_SESSION:$p" >&2
+  echo "$p was not ready in agy within 60 s; see tmux window $AGY_SESSION:$p" >&2
   return 1
 }
 

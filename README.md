@@ -59,15 +59,23 @@ without an Access login.
 
 `scripts/rc.sh open --agent agy <project>` opens a project with agy (Google
 Antigravity CLI) instead of Claude Code, which stays the default. It starts agy
-in a window of its own tmux session, `agy-rc`, and prints the
-`https://antigravity.google.com/r/<id>` link that lets you watch and drive the
-session from the browser. It then sends `/rename <project> on <machine>`, so the
-conversation is named like a Claude Code session; a session that was already
-open is left alone. `rc.sh list` shows both kinds, with an AGENT column,
+in a window of its own tmux session, `agy-rc`, then sends
+`/rename <project> on <machine>`, so the conversation is named like a Claude Code
+session; a session that was already open is left alone.
+
+How you reach it depends on `agy remote-control status` on that computer. With
+the daemon active, agy starts plainly and the conversation is listed under the
+daemon's machine at <https://antigravity.google.com>. Without one, agy starts
+with `--remote-control`, `open` prints the
+`https://antigravity.google.com/r/<id>` link, and each session shows as a machine
+of its own with a random name. `rc.sh` never starts or stops the daemon; that is
+`agy remote-control start --name <machine>`, once, if you want it.
+
+`rc.sh list` shows both kinds, with an AGENT column,
 and `rc.sh close --force --agent agy <project>` ends an agy session (agy does not say
 whether it is working, so a plain `close` refuses; `--agent agy` matters when the
-project also has a Claude Code session, which `close` picks otherwise). The link stays the same
-when the same folder is reopened. Idle-close never touches agy sessions.
+project also has a Claude Code session, which `close` picks otherwise). A
+`--remote-control` link stays the same when the same folder is reopened. Idle-close never touches agy sessions.
 
 agy is a prerequisite, like Claude Code: `rc.sh` neither installs it nor signs
 in for you, and `open --agent agy` stops with a pointer to this section when
