@@ -187,6 +187,16 @@ agy_trust_prompt() { tmux capture-pane -p -t "$(agy_window_of "$1")" 2>/dev/null
 # Set on a window this script created until its conversation is named, so a
 # session that was already open (maybe mid-turn) is never typed into.
 agy_unnamed() { [ "$(tmux show-options -wqv -t "$(agy_window_of "$1")" @rc_unnamed 2>/dev/null)" = 1 ]; }
+# Nothing sent or typed yet: the only "> " line with normal text is the
+# /remote-control agy runs itself. Its input placeholder is grey (90).
+agy_fresh() {
+  local esc=$'\033' screen
+  # A screen that cannot be read counts as used.
+  screen="$(tmux capture-pane -e -p -t "$(agy_window_of "$1")" 2>/dev/null)" || return 1
+  ! printf '%s\n' "$screen" |
+    LC_ALL=C sed "s/$esc\[90m[^$esc]*$esc\[39m//g; s/$esc\[[0-9;]*m//g" |
+    LC_ALL=C grep '^> *[^ ]' | LC_ALL=C grep -v '^> /remote-control *$' >/dev/null
+}
 # agy names a conversation at random; give it the name a Claude session has
 # (#54), so the Remote Control list says which project and computer it is.
 # One attempt: a later retry could type into a session already in use.
@@ -196,6 +206,7 @@ agy_name() {
   tmux set-option -wu -t "$win" @rc_unnamed
   tmux send-keys -t "$win" C-u
   tmux send-keys -t "$win" -l "/rename $shown"
+  sleep 0.5
   tmux send-keys -t "$win" Enter
   for _ in $(seq 10); do
     sleep 1
@@ -303,7 +314,7 @@ session_cmd() {
 # and the Remote Control link printed once agy shows it. A new folder waits
 # at agy's trust prompt, exit code 3 as for Claude Code.
 cmd_open_agy() {
-  local p="$1" dir model win link
+  local p="$1" dir model win link new=""
   { openable "$p" && [ "$p" != hub ]; } || die "no project folder '$p' in $PROJECTS_DIR for agy (a project has a status file, a git repo or a CLAUDE.md)"
   agy_ready
   model="$(agy_model)"
@@ -311,6 +322,7 @@ cmd_open_agy() {
   [[ "$model" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "agy.model '$model' is not a plain model id"
   dir="$(dir_of "$p")"
   if [ -z "$(agy_pid "$p")" ]; then
+    new=1
     win="$(agy_window_of "$p")"; [ -n "$win" ] && tmux kill-window -t "$win"
     local run
     run="$(printf '%q ' agy --remote-control --model "$model"; printf '; exec "${SHELL:-bash}"')"
@@ -332,11 +344,24 @@ cmd_open_agy() {
     fi
     link="$(agy_link "$p")"
     if [ -n "$link" ]; then
-      if agy_unnamed "$p"; then agy_name "$p"; fi
+      # A later open names it only if nobody has used it since.
+      if agy_unnamed "$p" && { [ -n "$new" ] || agy_fresh "$p"; }; then
+        agy_name "$p"
+      elif [ -z "$new" ]; then
+        tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
+        echo "$p is already open with agy: $link"
+        return 0
+      fi
       echo "$p is open with agy: $link"
       return 0
     fi
   done
+  # An older window whose link has scrolled away is running, not failed.
+  if [ -z "$new" ]; then
+    tmux set-option -wu -t "$(agy_window_of "$p")" @rc_unnamed
+    echo "$p is already open with agy (not renamed: no link on its screen)"
+    return 0
+  fi
   echo "$p did not print an agy Remote Control link within 60 s; see tmux window $AGY_SESSION:$p" >&2
   return 1
 }
@@ -416,7 +441,9 @@ close_agy() {
     echo "$p runs agy, which does not report whether it is working; rc.sh close --force $p closes it." >&2
     return 2
   fi
-  tmux send-keys -t "$win" Escape C-u
+  # Separately: sent together they arrive as one Alt+Ctrl+U and clear nothing.
+  tmux send-keys -t "$win" Escape; sleep 0.5
+  tmux send-keys -t "$win" C-u
   tmux send-keys -t "$win" -l '/exit'; sleep 0.5
   tmux send-keys -t "$win" Enter
   for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done

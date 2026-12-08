@@ -364,8 +364,11 @@ tmux() {
     show-options) [ -e "$PROJECTS_DIR/unnamed" ] && echo 1 ;;
     capture-pane)
       if [ -e "$PROJECTS_DIR/untrusted" ]; then echo '> Yes, I trust this folder'; return; fi
-      echo 'https://antigravity.google.com/r/abc-v2'
-      [ -e "$PROJECTS_DIR/typed" ] && sed -n 's|^/rename |  Conversation renamed to: |p' "$PROJECTS_DIR/typed" ;;
+      [ -e "$PROJECTS_DIR/nolink" ] || echo 'https://antigravity.google.com/r/abc-v2'
+      echo '> /remote-control'
+      printf '\\033[94m>\\033[39m \\033[90ma grey placeholder\\033[39m\\n'
+      cat "$PROJECTS_DIR/used" 2>/dev/null
+      if [ -e "$PROJECTS_DIR/typed" ]; then sed -n 's|^/rename |  Conversation renamed to: |p' "$PROJECTS_DIR/typed"; fi ;;
     send-keys) case "$*" in *' -l '*) echo "\${@: -1}" >> "$PROJECTS_DIR/typed" ;; esac ;;
   esac
 }
@@ -391,4 +394,25 @@ test('rc.sh: an agy session held at the trust prompt is renamed by the next open
 test('rc.sh: an agy session that was already open is never typed into', unixOnly, () => {
   const out = agyOpen(': > "$PROJECTS_DIR/window"; cmd_open_agy demo 2>&1; typed');
   assert.match(out, /already open with agy.*\nnothing$/);
+});
+
+// The marker can outlive the fresh session: the prompt is answered, the
+// session is used for hours, and only then `open` runs again (#60).
+test('rc.sh: a late open never types into an agy session that was used meanwhile', unixOnly, () => {
+  for (const used of ['> fix the bug', '> half a draft']) {
+    const out = agyOpen(`: > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; echo '${used}' > "$PROJECTS_DIR/used"; cmd_open_agy demo 2>&1; typed`);
+    assert.match(out, /already open with agy.*\nnothing$/, used);
+  }
+});
+
+test('rc.sh: an unnamed agy window whose link scrolled away is still just open', unixOnly, () => {
+  const out = agyOpen(': > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/nolink"; cmd_open_agy demo 2>&1; echo "exit $?"; typed; [ -e "$PROJECTS_DIR/unnamed" ] || echo cleared');
+  assert.match(out, /already open with agy.*\nexit 0\nnothing\ncleared$/);
+});
+
+// Escape and C-u in one send-keys reach agy as a single Alt+Ctrl+U, so a draft
+// stayed and was submitted as a prompt with "/exit" on its end.
+test('rc.sh: closing agy sends Escape on its own before clearing the line', unixOnly, () => {
+  const out = rc('tmux() { case "$1" in send-keys) shift 3; echo "$*" ;; list-windows) echo "@1 demo" ;; esac; }; sleep() { :; }; agy_pid() { echo 999999999; }; close_agy demo 1');
+  assert.deepEqual(out.split('\n').slice(0, 2), ['Escape', 'C-u']);
 });
