@@ -14,7 +14,9 @@ const isWeb = (url) => {
  * becomes one app named after the project, unless that URL is a GitHub page or
  * this dashboard itself.
  */
-export function appList(entries, self = 'projects-dashboard') {
+// The dashboard's own project is `projects-desk` since the rename; the old name
+// stays for a checkout that has not moved, or its icon came back (#63).
+export function appList(entries, self = ['projects-dashboard', 'projects-desk']) {
   const apps = [];
   const projects = entries.filter((x) => x.ok).map((x) => x.data).sort((a, b) => a.project.localeCompare(b.project));
   for (const d of projects) {
@@ -25,7 +27,7 @@ export function appList(entries, self = 'projects-dashboard') {
       continue;
     }
     const url = d.urls?.production;
-    if (!url || d.project === self || !isWeb(url) || new URL(url).hostname === 'github.com') continue;
+    if (!url || self.includes(d.project) || !isWeb(url) || new URL(url).hostname === 'github.com') continue;
     apps.push({ project: d.project, name: d.project, url, icon: null });
   }
   return apps;
