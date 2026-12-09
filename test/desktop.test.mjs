@@ -34,6 +34,11 @@ test('apps: projects with a production site, not GitHub release pages, not the d
   assert.deepEqual(list.map((a) => a.project), ['alpha', 'zeta']);
 });
 
+test('apps: the dashboard is skipped under its current name too (#63)', () => {
+  const list = appList([ok(status('projects-desk', 'https://projects.example.dev')), ok(status('alpha', 'https://alpha.example'))]);
+  assert.deepEqual(list.map((a) => a.project), ['alpha']);
+});
+
 const HOSTS = ['projects.example.dev'];
 
 test('frame verdict: X-Frame-Options and frame-ancestors refuse; no header or a matching source allows', () => {
