@@ -344,6 +344,14 @@ Every session is named `<project> on <machine>` (`my-project on claude`), the
 hub too; that is the name Remote Control shows and the one another session
 sends a message to. `rc.sh` itself takes the plain project name.
 
+Sessions are started with `CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT=1` (needs
+Claude Code 2.1.281 or later). The confirmation for a dangerous `rm` can only be
+answered in the terminal, so from a phone the session just waits; with this, the
+auto mode classifier decides instead
+([docs](https://code.claude.com/docs/en/permission-modes#time-limits-and-denials-in-auto-and-bypasspermissions-modes)).
+That is a little less protection. To keep the prompt, delete the `export` line in
+`scripts/rc-session.sh`.
+
 ### Sessions on other computers
 
 `rc.sh` can open and close sessions on other machines over ssh, so a project

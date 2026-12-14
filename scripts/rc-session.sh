@@ -67,6 +67,11 @@ else
     echo "rc-session: starting a new conversation for $name" >&2
   fi
 fi
+# The confirmation for a dangerous rm is answered only in the terminal, so from
+# the phone a session just showed "waiting" (2026-12-14). With this, the auto
+# mode classifier decides instead. Claude Code ignores it in a settings "env"
+# block, so it has to be here. Needs v2.1.281 or later.
+export CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT=1
 # RC_DRY_RUN=1 prints the command instead of running it.
 if [ -n "${RC_DRY_RUN:-}" ]; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 exec "${cmd[@]}"
