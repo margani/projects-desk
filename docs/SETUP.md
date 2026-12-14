@@ -349,7 +349,9 @@ Claude Code 2.1.281 or later). The confirmation for a dangerous `rm` can only be
 answered in the terminal, so from a phone the session just waits; with this, the
 auto mode classifier decides instead
 ([docs](https://code.claude.com/docs/en/permission-modes#time-limits-and-denials-in-auto-and-bypasspermissions-modes)).
-That is a little less protection. To keep the prompt, delete the `export` line in
+That is a little less protection. It holds in `auto` mode, the default; with
+`RC_PERMISSION_MODE=bypassPermissions` the session gets a prompt with no time
+limit instead. To keep the dialog's usual behaviour, delete the `export` line in
 `scripts/rc-session.sh`.
 
 ### Sessions on other computers
