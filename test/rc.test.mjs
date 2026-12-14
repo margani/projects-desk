@@ -182,6 +182,19 @@ test('rc-session.sh: starts a new conversation unless RC_RESUME=1 asks to resume
   assert.match(resumed.stdout, /--resume abc123 -n demo --remote-control=demo /);
 });
 
+// The dangerous-rm confirmation is terminal-only, so a phone session just
+// showed "waiting". Claude Code reads this only from its launch environment.
+test('rc-session.sh: claude starts with the dangerous-rm dialog off, and no bypass variable', unixOnly, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rc-env-'));
+  writeFileSync(join(dir, 'claude'), '#!/bin/sh\nenv\n');
+  chmodSync(join(dir, 'claude'), 0o755);
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: dir, RC_RESUME: '', RC_DRY_RUN: '' };
+  for (const k of Object.keys(env)) if (/^CLAUDE_CODE_.*(DANGEROUS|RM_)/.test(k)) delete env[k];
+  const r = spawnSync('bash', [join(dirname(RC), 'rc-session.sh'), 'demo'], { cwd: dir, env, encoding: 'utf8' });
+  const set = r.stdout.split('\n').filter((l) => /^CLAUDE_CODE_.*(DANGEROUS|RM_)/.test(l));
+  assert.deepEqual(set, ['CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT=1'], r.stderr);
+});
+
 test('rc.sh: open starts fresh; open --resume passes RC_RESUME=1 to the window', unixOnly, () => {
   const fresh = rc(`session_cmd demo ''`, {});
   assert.doesNotMatch(fresh, /RC_RESUME/);
