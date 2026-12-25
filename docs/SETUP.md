@@ -362,7 +362,7 @@ disk (9.8 GB in 107 folders). `node scripts/clean-scratch.mjs` lists the ones
 that can go and deletes nothing; add `--apply` to delete them. A folder is kept
 when it was created when a live session started (the folder's birth time equals
 the session file's `startedAt`, so weeks-old sessions stay safe), when a file in
-it changed in the last 2 days (`--min-age-days`), or when a running process uses
+it changed in the last 3 days (`--min-age-days`, at least 1), or when a running process uses
 it. If a rule cannot be checked, the folder stays and the exit code is 2.
 `scripts/install-watcher.sh --with-scratch-clean` runs it with `--apply` daily
 (unit `claude-scratch-clean`); it is never part of the default install.

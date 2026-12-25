@@ -12,7 +12,9 @@ import { readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, realpathSyn
 import path from 'node:path';
 
 export const DEFAULTS = {
-  minAgeMs: 2 * 24 * 3600 * 1000, // newest file in the folder must be older than this
+  // A session that was cleared or resumed may own a folder born after its start, which the
+  // birth rule cannot see; only this age protects it, so it is generous (found by the #67 check).
+  minAgeMs: 3 * 24 * 3600 * 1000, // newest file in the folder must be older than this
   birthBeforeMs: 10_000, // a live session's folder is born at startedAt ...
   birthAfterMs: 120_000, // ... or a little later
 };
@@ -79,6 +81,22 @@ export function liveSessions(sessionsDir, procDir = '/proc') {
   return { sessions: out, readable: true };
 }
 
+// Number of running `claude` processes of this user. An empty sessions folder
+// next to running sessions means the wrong folder was read (another
+// CLAUDE_CONFIG_DIR), and then no birth-time protection exists at all.
+export function claudeProcesses(procDir = '/proc', uid = process.getuid?.()) {
+  let n = 0;
+  let pids;
+  try { pids = readdirSync(procDir).filter((p) => /^\d+$/.test(p)); } catch { return 0; }
+  for (const pid of pids) {
+    try {
+      if (uid !== undefined && lstatSync(path.join(procDir, pid)).uid !== uid) continue;
+      if (readFileSync(path.join(procDir, pid, 'comm'), 'utf8').trim() === 'claude') n++;
+    } catch { /* gone */ }
+  }
+  return n;
+}
+
 // True when a live process of this user points at `dir`: cwd, an open file,
 // or its command line / environment (a shell started with the path in it).
 export function referencedByProcess(dir, procDir = '/proc', uid = process.getuid?.()) {
@@ -119,7 +137,8 @@ export function plan({ root, sessionsDir, now = Date.now(), procDir = '/proc', u
   const { sessions, readable } = liveSessions(sessionsDir, procDir);
   if (!readable) problems.push(`${sessionsDir}: cannot read; keeping every folder`);
   if (sessions.some((s) => s.startedAt === null)) problems.push('a live session file is unreadable; keeping every folder');
-  const keepAll = !readable || sessions.some((s) => s.startedAt === null);
+  if (readable && sessions.length === 0 && claudeProcesses(procDir, uid) > 0) problems.push(`${sessionsDir}: no live session files but claude is running; wrong folder? keeping every folder`);
+  const keepAll = (readable && sessions.length === 0 && claudeProcesses(procDir, uid) > 0) || !readable || sessions.some((s) => s.startedAt === null);
 
   for (const name of readdirSync(root).sort()) {
     const p = path.join(root, name);

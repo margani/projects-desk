@@ -36,6 +36,28 @@ function world() {
 }
 const byId = (r, id) => r.items.find((i) => i.id === id);
 
+test('no session files while claude runs: the wrong sessions folder, keep everything', unixOnly, () => {
+  const w = world();
+  w.pad('111111111111', 30);
+  mkdirSync(join(w.procDir, '90')); writeFileSync(join(w.procDir, '90', 'comm'), 'claude\n');
+  const r = w.plan();
+  assert.equal(byId(r, '111111111111').keep, true);
+  assert.equal(r.problems.length, 1);
+});
+
+test('a scratchpad changed 2 days ago is kept (3-day minimum)', unixOnly, () => {
+  const w = world();
+  w.pad('111111111111', 2);
+  assert.equal(byId(w.plan(), '111111111111').keep, true);
+});
+
+test('a process with the folder in its environment keeps it', unixOnly, () => {
+  const w = world();
+  const p = w.pad('111111111111');
+  mkdirSync(join(w.procDir, '13')); writeFileSync(join(w.procDir, '13', 'environ'), `TMP=${p}/scratchpad\0`);
+  assert.equal(byId(w.plan(), '111111111111').keep, true);
+});
+
 test('an old unused scratchpad is deletable and is removed by apply()', unixOnly, () => {
   const w = world();
   const p = w.pad('111111111111');
@@ -163,6 +185,8 @@ test('the CLI is a dry run unless --apply is given', unixOnly, async () => {
   const { spawnSync } = await import('node:child_process');
   const w = world();
   const p = w.pad('111111111111');
+  // The CLI reads the real /proc, where claude runs: one real live session file keeps the wrong-folder guard quiet.
+  writeFileSync(join(w.sessionsDir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, startedAt: 0, name: 'test' }));
   const run = (...a) => spawnSync(process.execPath, ['scripts/clean-scratch.mjs', '--root', w.root, '--sessions', w.sessionsDir, ...a], { encoding: 'utf8', windowsHide: true });
   const dry = run();
   assert.match(dry.stdout, /would delete .*111111111111/);
