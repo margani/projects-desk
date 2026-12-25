@@ -215,3 +215,25 @@ test('apply() removes a folder holding read-only directories, such as a Go modul
   assert.equal(out.removed.length, 1);
   assert.equal(existsSync(p), false);
 });
+
+test('apply() never changes the mode of a directory a symlink in the folder points to (#76)', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'needs permission bits, symlinks and a non-root user' }, () => {
+  const w = world();
+  const p = w.pad('444444444444');
+  const outside = mkdtempSync(join(tmpdir(), 'scratch-outside-'));
+  const keep = join(outside, 'keep');
+  mkdirSync(keep);
+  chmodSync(keep, 0o500);
+  chmodSync(outside, 0o500);
+  mkdirSync(join(p, 'scratchpad', 'ro'), { recursive: true });
+  symlinkSync(outside, join(p, 'scratchpad', 'link'));
+  const t = new Date(w.now - 10 * DAY);
+  for (const x of [join(p, 'scratchpad', 'ro'), join(p, 'scratchpad'), p]) utimesSync(x, t, t);
+  chmodSync(join(p, 'scratchpad', 'ro'), 0o555);
+  const r = plan({ root: w.root, sessionsDir: w.sessionsDir, now: w.now, procDir: w.procDir, uid: process.getuid?.() });
+  const out = apply(r, { procDir: w.procDir, uid: process.getuid?.() });
+  try {
+    assert.equal(out.failed.length, 0, JSON.stringify(out.failed));
+    assert.equal(statSync(outside).mode & 0o777, 0o500);
+    assert.equal(statSync(keep).mode & 0o777, 0o500);
+  } finally { chmodSync(outside, 0o700); chmodSync(keep, 0o700); }
+});
