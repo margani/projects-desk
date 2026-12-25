@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# One file behind the npm, npx, gradle and playwright links in this folder.
+# Sessions started by rc-session.sh have this folder first on PATH, so a
+# build, test or Playwright run takes the shared heavy-job lock (scripts/
+# heavy.sh) without the session having to remember it (#78). Everything else
+# (install, run dev, --version) goes straight to the real program.
+set -uo pipefail
+dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+name="$(basename "$0")"
+
+# The real program: PATH without this folder.
+clean=""
+IFS=: read -ra parts <<<"$PATH"
+for d in "${parts[@]}"; do [ "$d" = "$dir" ] || clean="${clean:+$clean:}$d"; done
+real="$(PATH="$clean" command -v "$name" || true)"
+[ -n "$real" ] || { echo "$name: not found in PATH" >&2; exit 127; }
+
+first() { for a in "$@"; do case "$a" in -*) ;; *) printf '%s' "$a"; return ;; esac; done; }
+script_heavy() { case "$1" in test|test:*|build|build:*|check|check:*|ci|e2e|e2e:*|typecheck|lint) return 0 ;; esac; return 1; }
+
+heavy=0
+sub="$(first "$@")"
+case "$name" in
+  npm)
+    case "$sub" in
+      test|t|tst) heavy=1 ;;
+      run|run-script) shift_args=("$@"); r=""; seen=0
+        for a in "${shift_args[@]}"; do case "$a" in -*) ;; *) if [ $seen = 0 ]; then seen=1; else r="$a"; break; fi ;; esac; done
+        script_heavy "$r" && heavy=1 ;;
+    esac ;;
+  npx) case "$sub" in playwright|vitest|jest|tsc) heavy=1 ;; esac ;;
+  playwright) case "$sub" in test|screenshot|pdf) heavy=1 ;; esac ;;
+  gradle) case "$sub" in ''|help|tasks|projects|properties|dependencies) ;; *) case " $* " in *" --version "*|*" -v "*) ;; *) heavy=1 ;; esac ;; esac ;;
+esac
+
+if [ "$heavy" = 1 ] && [ -x "$dir/../heavy.sh" ]; then
+  exec "$dir/../heavy.sh" --name "$name $*" -- "$real" "$@"
+fi
+exec "$real" "$@"

@@ -287,7 +287,7 @@ remote_run() {
   [ -z "${RC_KEEP_OPEN:-}" ] || extra+="RC_KEEP_OPEN=$(printf %q "$RC_KEEP_OPEN") "
   [ -z "${RC_IDLE_HOURS:-}" ] || extra+="RC_IDLE_HOURS=$(printf %q "$RC_IDLE_HOURS") "
   # hub/CLAUDE.md too: `open hub` links it into the hub folder.
-  tar -C "$REPO" -cf - scripts/rc.sh scripts/rc-session.sh hub/CLAUDE.md |
+  tar -C "$REPO" -cf - scripts/rc.sh scripts/rc-session.sh scripts/heavy.sh scripts/shims hub/CLAUDE.md |
     ssh -o BatchMode=yes -o ConnectTimeout="${RC_SSH_TIMEOUT:-5}" -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
       -- "$alias" "PATH=\"\$HOME/.local/bin:\$PATH\"; d=\"\$HOME/.cache/projects-desk-rc\"; mkdir -p \"\$d\" && tar -xf - -C \"\$d\" && RC_MACHINE=$(printf %q "$m") PROJECTS_DIR=\"\$HOME\"/$(printf %q "$pdir") RC_STATUS_DIR=\"\$HOME\"/$(printf %q "$pdir")/projects-dashboard/status ${extra}\"\$d\"/scripts/rc.sh $(printf '%q ' "$@")"
   rc=${PIPESTATUS[1]}
@@ -430,6 +430,26 @@ cmd_open_agy() {
   return 1
 }
 
+# Memory available to this machine's processes, in MB; empty when unknown
+# (macOS, no /proc). RC_FAKE_AVAIL_MB is for tests.
+available_mb() {
+  if [ -n "${RC_FAKE_AVAIL_MB:-}" ]; then echo "$RC_FAKE_AVAIL_MB"; return; fi
+  [ -r /proc/meminfo ] || return 0
+  awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo
+}
+
+# A new session on a machine already short of memory makes every other session
+# slower and can drop Remote Control (2026-12-25, #78). The hub is exempt: it is
+# how the others get opened and closed. RC_MIN_AVAIL_MB=0 turns the check off.
+ensure_memory() {
+  [ "$1" != hub ] || return 0
+  local avail_mb min_mb="${RC_MIN_AVAIL_MB:-4096}"
+  avail_mb="$(available_mb)"
+  if [ -n "$avail_mb" ] && [ "$avail_mb" -lt "$min_mb" ]; then
+    die "not opening $1: only ${avail_mb} MB of memory is available here (needs ${min_mb} MB; RC_MIN_AVAIL_MB changes it). Close an idle session or wait for a heavy job to finish, then try again."
+  fi
+}
+
 cmd_open() {
   local resume="" agent=claude
   while [ $# -gt 0 ]; do
@@ -452,6 +472,7 @@ cmd_open() {
   if [ "$p" != hub ] && ! has_status "$p"; then
     echo "note: $p has no status file yet; its own session writes it (see STATUS_INSTRUCTIONS.md)"
   fi
+  [ -n "$(claude_pid "$p")" ] || ensure_memory "$p"
   dir="$(dir_of "$p")"
   if [ "$p" = hub ]; then
     # The hub's instructions live in this repo, so they are versioned.
