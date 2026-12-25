@@ -1,0 +1,171 @@
+// Finds old Claude Code session scratchpads (/tmp/claude-<uid>/s/<12 digits>/)
+// that are safe to delete. Nothing removes them otherwise: on 2026-12-25 107 of
+// them held 9.8 GB of claude's 63 GB root disk.
+//
+// A scratchpad belongs to a session but nothing in the session file names it.
+// What does match: the folder is created when the session starts, so its birth
+// time equals the session file's `startedAt` (checked on hub, chogan and 8
+// others, to the second). That is the owner rule here: never touch a folder
+// that could belong to a live session. Several folders can share one second;
+// all of them are kept, so the rule errs towards keeping.
+import { readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, realpathSync, existsSync } from 'node:fs';
+import path from 'node:path';
+
+export const DEFAULTS = {
+  minAgeMs: 2 * 24 * 3600 * 1000, // newest file in the folder must be older than this
+  birthBeforeMs: 10_000, // a live session's folder is born at startedAt ...
+  birthAfterMs: 120_000, // ... or a little later
+};
+
+const ID = /^\d{12}$/;
+
+// Newest mtime of the folder and everything below it, without following links.
+export function newestMtime(dir) {
+  let newest = lstatSync(dir).mtimeMs;
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    let entries;
+    try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      let st;
+      try { st = lstatSync(p); } catch { continue; }
+      if (st.mtimeMs > newest) newest = st.mtimeMs;
+      if (e.isDirectory()) stack.push(p);
+    }
+  }
+  return newest;
+}
+
+export function sizeOf(dir) {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    let entries;
+    try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      try {
+        const st = lstatSync(p);
+        total += st.blocks * 512;
+        if (e.isDirectory()) stack.push(p);
+      } catch { /* vanished while reading */ }
+    }
+  }
+  return total;
+}
+
+// Live sessions from <config>/sessions/<pid>.json: a file counts only while its
+// pid is alive, because crashed sessions leave their files behind.
+export function liveSessions(sessionsDir, procDir = '/proc') {
+  const out = [];
+  let names;
+  try { names = readdirSync(sessionsDir); } catch { return { sessions: out, readable: false }; }
+  for (const n of names) {
+    if (!/^\d+\.json$/.test(n)) continue;
+    const pid = n.slice(0, -5);
+    if (!existsSync(path.join(procDir, pid))) continue;
+    try {
+      const j = JSON.parse(readFileSync(path.join(sessionsDir, n), 'utf8'));
+      if (Number.isFinite(j.startedAt)) out.push({ pid: Number(pid), startedAt: j.startedAt, name: j.name ?? '' });
+    } catch {
+      // A live pid whose file cannot be read: its start is unknown, so the
+      // caller must keep everything.
+      out.push({ pid: Number(pid), startedAt: null, name: '' });
+    }
+  }
+  return { sessions: out, readable: true };
+}
+
+// True when a live process of this user points at `dir`: cwd, an open file,
+// or its command line / environment (a shell started with the path in it).
+export function referencedByProcess(dir, procDir = '/proc', uid = process.getuid?.()) {
+  let pids;
+  try { pids = readdirSync(procDir).filter((p) => /^\d+$/.test(p)); } catch { return null; }
+  const prefix = dir + path.sep;
+  const hit = (s) => s === dir || s.startsWith(prefix) || s.includes(dir + '/') || s.endsWith(dir);
+  for (const pid of pids) {
+    const base = path.join(procDir, pid);
+    try {
+      if (uid !== undefined && lstatSync(base).uid !== uid) continue;
+      if (hit(readlinkSync(path.join(base, 'cwd')))) return true;
+    } catch { /* gone or not ours */ }
+    try {
+      for (const fd of readdirSync(path.join(base, 'fd'))) {
+        try { if (hit(readlinkSync(path.join(base, 'fd', fd)))) return true; } catch { /* closed */ }
+      }
+    } catch { /* not readable */ }
+    for (const f of ['cmdline', 'environ']) {
+      try { if (readFileSync(path.join(base, f), 'latin1').includes(dir)) return true; } catch { /* not readable */ }
+    }
+  }
+  return false;
+}
+
+// Returns { root, items, problems }. Each item: { id, path, bytes, keep, reason }.
+// `keep` is true unless every rule allows deletion. A rule that cannot be
+// evaluated keeps the folder (and is listed in `problems`).
+export function plan({ root, sessionsDir, now = Date.now(), procDir = '/proc', uid = process.getuid?.(), opts = {} }) {
+  const o = { ...DEFAULTS, ...opts };
+  const problems = [];
+  const items = [];
+  let rootStat;
+  try { rootStat = lstatSync(root); } catch { return { root, items, problems: [`${root}: not found`] }; }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return { root, items, problems: [`${root}: not a plain directory`] };
+  if (uid !== undefined && rootStat.uid !== uid) return { root, items, problems: [`${root}: owned by another user`] };
+
+  const { sessions, readable } = liveSessions(sessionsDir, procDir);
+  if (!readable) problems.push(`${sessionsDir}: cannot read; keeping every folder`);
+  if (sessions.some((s) => s.startedAt === null)) problems.push('a live session file is unreadable; keeping every folder');
+  const keepAll = !readable || sessions.some((s) => s.startedAt === null);
+
+  for (const name of readdirSync(root).sort()) {
+    const p = path.join(root, name);
+    const item = { id: name, path: p, bytes: 0, keep: true, reason: '' };
+    items.push(item);
+    let st;
+    try { st = lstatSync(p); } catch { item.reason = 'vanished'; continue; }
+    if (!ID.test(name) || !st.isDirectory() || st.isSymbolicLink()) { item.reason = 'not a plain scratchpad folder'; continue; }
+    if (uid !== undefined && st.uid !== uid) { item.reason = 'owned by another user'; continue; }
+    item.bytes = sizeOf(p);
+    if (keepAll) { item.reason = 'live sessions could not be read'; continue; }
+    const born = st.birthtimeMs;
+    if (!born) { item.reason = 'birth time unknown'; continue; }
+    const owner = sessions.find((s) => born >= s.startedAt - o.birthBeforeMs && born <= s.startedAt + o.birthAfterMs);
+    if (owner) { item.reason = `created at the start of live session "${owner.name}" (pid ${owner.pid})`; continue; }
+    const newest = newestMtime(p);
+    if (now - newest < o.minAgeMs) { item.reason = `changed ${Math.round((now - newest) / 3600000)} h ago`; continue; }
+    const ref = referencedByProcess(p, procDir, uid);
+    if (ref === null) { problems.push(`${procDir}: cannot scan processes; keeping ${name}`); item.reason = 'processes could not be scanned'; continue; }
+    if (ref) { item.reason = 'in use by a running process'; continue; }
+    item.keep = false;
+    item.reason = `unused, last change ${Math.round((now - newest) / 86400000)} d ago`;
+  }
+  return { root, items, problems };
+}
+
+// Deletes the folders `plan` marked as not kept. Each is re-checked right before
+// removal (realpath still inside root, still a plain directory, no process
+// started using it meanwhile). Returns { removed, failed }.
+export function apply(result, ctx) {
+  const removed = [];
+  const failed = [];
+  const rootReal = realpathSync(result.root);
+  for (const it of result.items) {
+    if (it.keep) continue;
+    try {
+      const st = lstatSync(it.path);
+      if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('not a plain directory any more');
+      const real = realpathSync(it.path);
+      if (path.dirname(real) !== rootReal || !ID.test(path.basename(real))) throw new Error('outside the scratchpad root');
+      if (referencedByProcess(real, ctx?.procDir, ctx?.uid) !== false) throw new Error('now in use or not checkable');
+      rmSync(real, { recursive: true, force: false });
+      removed.push(it);
+    } catch (err) {
+      failed.push({ ...it, error: err.message });
+    }
+  }
+  return { removed, failed };
+}

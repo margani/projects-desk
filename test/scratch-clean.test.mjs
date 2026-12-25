@@ -1,0 +1,176 @@
+// scripts/lib/scratch-clean.mjs decides which session scratchpads may be
+// deleted. Each test builds its own root, sessions folder and fake /proc; the
+// real ones are never read. The rule under test is always "keep", because a
+// wrong delete removes a live session's files (#67).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { lutimesSync, rmSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, statSync, existsSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { plan, apply } from '../scripts/lib/scratch-clean.mjs';
+
+const unixOnly = { skip: process.platform === 'win32' && 'needs /proc-like folders and uids' };
+const DAY = 86400000;
+
+function world() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'scratch-test-')));
+  for (const d of ['root', 'sessions', 'proc']) mkdirSync(join(dir, d));
+  const w = { dir, root: join(dir, 'root'), sessionsDir: join(dir, 'sessions'), procDir: join(dir, 'proc'), now: Date.now() };
+  // A scratchpad folder with one file, last changed `ageDays` ago.
+  w.pad = (id, ageDays = 10) => {
+    const p = join(w.root, id);
+    mkdirSync(join(p, 'scratchpad'), { recursive: true });
+    const f = join(p, 'scratchpad', 'x.txt');
+    writeFileSync(f, 'data');
+    const t = new Date(w.now - ageDays * DAY);
+    utimesSync(f, t, t); utimesSync(join(p, 'scratchpad'), t, t); utimesSync(p, t, t);
+    return p;
+  };
+  // A live session whose pid exists in the fake /proc.
+  w.live = (pid, startedAt, extra = {}) => {
+    mkdirSync(join(w.procDir, String(pid)));
+    writeFileSync(join(w.sessionsDir, `${pid}.json`), JSON.stringify({ pid, startedAt, name: `s${pid}`, ...extra }));
+  };
+  w.plan = (opts) => plan({ root: w.root, sessionsDir: w.sessionsDir, now: w.now, procDir: w.procDir, uid: process.getuid?.(), opts });
+  return w;
+}
+const byId = (r, id) => r.items.find((i) => i.id === id);
+
+test('an old unused scratchpad is deletable and is removed by apply()', unixOnly, () => {
+  const w = world();
+  const p = w.pad('111111111111');
+  const r = w.plan();
+  assert.equal(r.items.length, 1);
+  assert.equal(byId(r, '111111111111').keep, false);
+  const out = apply(r, { procDir: w.procDir, uid: process.getuid?.() });
+  assert.equal(out.removed.length, 1);
+  assert.equal(existsSync(p), false);
+});
+
+test('a scratchpad with a recent file is kept', unixOnly, () => {
+  const w = world();
+  w.pad('111111111111', 0.5);
+  const it = byId(w.plan(), '111111111111');
+  assert.equal(it.keep, true);
+  assert.match(it.reason, /changed/);
+});
+
+test('one recent file deep inside keeps the whole folder', unixOnly, () => {
+  const w = world();
+  const p = w.pad('111111111111', 10);
+  mkdirSync(join(p, 'scratchpad', 'deep'));
+  writeFileSync(join(p, 'scratchpad', 'deep', 'new.txt'), 'x'); // mtime: now
+  assert.equal(byId(w.plan(), '111111111111').keep, true);
+});
+
+test('a folder born at the start of a live session is kept however old its files are', unixOnly, () => {
+  const w = world();
+  const p = w.pad('111111111111', 30);
+  w.live(4242, statSync(p).birthtimeMs + 800); // the long-lived hub case
+  const it = byId(w.plan(), '111111111111');
+  assert.equal(it.keep, true);
+  assert.match(it.reason, /live session "s4242"/);
+});
+
+test('a session file whose pid is dead does not protect anything', unixOnly, () => {
+  const w = world();
+  const p = w.pad('111111111111', 30);
+  writeFileSync(join(w.sessionsDir, '999.json'), JSON.stringify({ pid: 999, startedAt: statSync(p).birthtimeMs })); // no /proc/999
+  assert.equal(byId(w.plan(), '111111111111').keep, false);
+});
+
+test('an unreadable live session file keeps every folder', unixOnly, () => {
+  const w = world();
+  w.pad('111111111111', 30);
+  mkdirSync(join(w.procDir, '77'));
+  writeFileSync(join(w.sessionsDir, '77.json'), '{not json');
+  const r = w.plan();
+  assert.equal(byId(r, '111111111111').keep, true);
+  assert.ok(r.problems.length > 0);
+});
+
+test('a missing sessions folder keeps every folder and reports it', unixOnly, () => {
+  const w = world();
+  w.pad('111111111111', 30);
+  const r = plan({ root: w.root, sessionsDir: join(w.dir, 'nope'), now: w.now, procDir: w.procDir, uid: process.getuid?.() });
+  assert.equal(byId(r, '111111111111').keep, true);
+  assert.equal(r.problems.length, 1);
+});
+
+test('a process with the folder as cwd, open file, or in its command line keeps it', unixOnly, () => {
+  const w = world();
+  const a = w.pad('111111111111'), b = w.pad('222222222222'), c = w.pad('333333333333'), d = w.pad('444444444444');
+  mkdirSync(join(w.procDir, '10')); symlinkSync(join(a, 'scratchpad'), join(w.procDir, '10', 'cwd'));
+  mkdirSync(join(w.procDir, '11', 'fd'), { recursive: true }); symlinkSync(join(b, 'scratchpad', 'x.txt'), join(w.procDir, '11', 'fd', '3'));
+  mkdirSync(join(w.procDir, '12')); writeFileSync(join(w.procDir, '12', 'cmdline'), `bash\0-c\0cd ${c}/scratchpad\0`);
+  const r = w.plan();
+  for (const id of ['111111111111', '222222222222', '333333333333']) assert.equal(byId(r, id).keep, true, id);
+  assert.equal(byId(r, '444444444444').keep, false);
+  assert.match(byId(r, '111111111111').reason, /running process/);
+  assert.ok(d);
+});
+
+test('anything that is not a plain 12-digit folder is kept', unixOnly, () => {
+  const w = world();
+  const real = w.pad('111111111111');
+  // Old on purpose: a fresh timestamp would keep them through the age rule and hide a broken name/type check.
+  const old = new Date(w.now - 30 * DAY);
+  symlinkSync(real, join(w.root, '222222222222'));
+  lutimesSync(join(w.root, '222222222222'), old, old);
+  mkdirSync(join(w.root, 'notes'));
+  utimesSync(join(w.root, 'notes'), old, old);
+  writeFileSync(join(w.root, '333333333333'), 'file');
+  utimesSync(join(w.root, '333333333333'), old, old);
+  const r = w.plan();
+  for (const id of ['222222222222', 'notes', '333333333333']) assert.equal(byId(r, id).keep, true, id);
+  assert.equal(byId(r, '111111111111').keep, false);
+});
+
+test('apply() does not follow a folder swapped for a symlink after the plan', unixOnly, () => {
+  const w = world();
+  const victim = join(w.dir, 'victim'); mkdirSync(victim); writeFileSync(join(victim, 'precious'), 'x');
+  const p = w.pad('111111111111');
+  const r = w.plan();
+  assert.equal(byId(r, '111111111111').keep, false);
+  // Swap after planning.
+  
+  rmSync(p, { recursive: true });
+  symlinkSync(victim, p);
+  const out = apply(r, { procDir: w.procDir, uid: process.getuid?.() });
+  assert.equal(out.removed.length, 0);
+  assert.equal(out.failed.length, 1);
+  assert.ok(existsSync(join(victim, 'precious')));
+});
+
+test('apply() keeps a folder a process started using after the plan', unixOnly, () => {
+  const w = world();
+  const p = w.pad('111111111111');
+  const r = w.plan();
+  mkdirSync(join(w.procDir, '55')); symlinkSync(p, join(w.procDir, '55', 'cwd'));
+  const out = apply(r, { procDir: w.procDir, uid: process.getuid?.() });
+  assert.equal(out.removed.length, 0);
+  assert.ok(existsSync(p));
+});
+
+test('an empty root is reported as empty, not as a failure', unixOnly, () => {
+  const w = world();
+  const r = w.plan();
+  assert.deepEqual(r.items, []);
+  assert.deepEqual(r.problems, []);
+});
+
+test('the CLI is a dry run unless --apply is given', unixOnly, async () => {
+  const { spawnSync } = await import('node:child_process');
+  const w = world();
+  const p = w.pad('111111111111');
+  const run = (...a) => spawnSync(process.execPath, ['scripts/clean-scratch.mjs', '--root', w.root, '--sessions', w.sessionsDir, ...a], { encoding: 'utf8', windowsHide: true });
+  const dry = run();
+  assert.match(dry.stdout, /would delete .*111111111111/);
+  assert.ok(existsSync(p));
+  const real = run('--apply');
+  assert.match(real.stdout, /removed 1, failed 0/);
+  assert.equal(existsSync(p), false);
+});
+
+
+

@@ -354,6 +354,19 @@ That is a little less protection. It holds in `auto` mode, the default; with
 limit instead. To keep the dialog's usual behaviour, delete the `export` line in
 `scripts/rc-session.sh`.
 
+### Old session scratchpads
+
+Every Claude Code session gets a scratch folder `/tmp/claude-<uid>/s/<12 digits>/`
+that nothing removes; on the machine running the sessions they filled the root
+disk (9.8 GB in 107 folders). `node scripts/clean-scratch.mjs` lists the ones
+that can go and deletes nothing; add `--apply` to delete them. A folder is kept
+when it was created when a live session started (the folder's birth time equals
+the session file's `startedAt`, so weeks-old sessions stay safe), when a file in
+it changed in the last 2 days (`--min-age-days`), or when a running process uses
+it. If a rule cannot be checked, the folder stays and the exit code is 2.
+`scripts/install-watcher.sh --with-scratch-clean` runs it with `--apply` daily
+(unit `claude-scratch-clean`); it is never part of the default install.
+
 ### Sessions on other computers
 
 `rc.sh` can open and close sessions on other machines over ssh, so a project

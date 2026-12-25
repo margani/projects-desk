@@ -5,6 +5,7 @@
 # coordinator (hub) at login and the hourly close of idle ones (scripts/rc.sh).
 # Usage: scripts/install-watcher.sh                  install / update
 #        scripts/install-watcher.sh --with-sessions  also the tmux Remote Control sessions
+#        scripts/install-watcher.sh --with-scratch-clean  also the daily deletion of old session scratchpads (#67)
 #        scripts/install-watcher.sh --uninstall
 #        scripts/install-watcher.sh --only-users     the always-on container `services`: just the users timer
 #        scripts/install-watcher.sh --skip-users     the sessions' computer: everything except the users timer
@@ -20,6 +21,7 @@ UNITS=(projects-dashboard-publish.path projects-dashboard-publish.service projec
        projects-dashboard-users.service projects-dashboard-users.timer
 )
 SESSION_UNITS=(claude-hub.service claude-rc-idle.service claude-rc-idle.timer)
+SCRATCH_UNITS=(claude-scratch-clean.service claude-scratch-clean.timer)
 
 if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl --user disable --now projects-dashboard-publish.path || true
@@ -28,26 +30,29 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl --user disable --now projects-dashboard-usage.timer || true
   systemctl --user disable --now projects-dashboard-users.timer || true
   systemctl --user disable --now claude-rc-idle.timer || true
+  systemctl --user disable --now claude-scratch-clean.timer || true
   # Not --now: stopping it must not close the hub (KillMode=process anyway).
   systemctl --user disable claude-hub.service || true
-  for u in "${UNITS[@]}" "${SESSION_UNITS[@]}"; do rm -f "$UNIT_DIR/$u"; done
+  for u in "${UNITS[@]}" "${SESSION_UNITS[@]}" "${SCRATCH_UNITS[@]}"; do rm -f "$UNIT_DIR/$u"; done
   systemctl --user daemon-reload
   echo "Watcher removed."
   exit 0
 fi
 
 WITH_SESSIONS=0
+WITH_SCRATCH=0
 ONLY_USERS=0
 SKIP_USERS=0
 for arg in "$@"; do
   case "$arg" in
     --with-sessions) WITH_SESSIONS=1; UNITS+=("${SESSION_UNITS[@]}") ;;
+    --with-scratch-clean) WITH_SCRATCH=1; UNITS+=("${SCRATCH_UNITS[@]}") ;;
     --only-users) ONLY_USERS=1 ;;
     --skip-users) SKIP_USERS=1 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
-(( ONLY_USERS && (SKIP_USERS || WITH_SESSIONS) )) && { echo "--only-users cannot be combined with the other options" >&2; exit 2; }
+(( ONLY_USERS && (SKIP_USERS || WITH_SESSIONS || WITH_SCRATCH) )) && { echo "--only-users cannot be combined with the other options" >&2; exit 2; }
 if (( ONLY_USERS )); then
   UNITS=(projects-dashboard-users.service projects-dashboard-users.timer)
 elif (( SKIP_USERS )); then
@@ -102,6 +107,7 @@ systemctl --user enable --now claude-rc-idle.timer
 systemctl --user enable claude-hub.service
 systemctl --user start claude-hub.service || echo "WARNING: the hub did not open; journalctl --user -u claude-hub" >&2
 fi
+(( WITH_SCRATCH )) && systemctl --user enable --now claude-scratch-clean.timer
 systemctl --user --no-pager status projects-dashboard-publish.path | head -5 || true
 systemctl --user list-timers --no-pager projects-dashboard-publish.timer | head -3
 echo
@@ -113,6 +119,10 @@ echo "Usage logs (every 10 minutes): journalctl --user -u projects-dashboard-usa
 if (( ! SKIP_USERS )); then
   systemctl --user list-timers --no-pager projects-dashboard-users.timer | head -3
   echo "User numbers (daily): journalctl --user -u projects-dashboard-users"
+fi
+if (( WITH_SCRATCH )); then
+  systemctl --user list-timers --no-pager claude-scratch-clean.timer | head -3
+  echo "Scratchpad cleanup (daily): journalctl --user -u claude-scratch-clean"
 fi
 if (( WITH_SESSIONS )); then
   systemctl --user list-timers --no-pager claude-rc-idle.timer | head -3
