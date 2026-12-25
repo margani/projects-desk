@@ -115,3 +115,49 @@ test('shims: with the lock held elsewhere a build waits, and past the timeout it
   assert.equal(existsSync(join(dir, 'ran')), false);
   await held;
 });
+
+test('heavy.sh: stdin reaches the job (#78)', unixOnly, () => {
+  const dir = tmp();
+  const r = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'cat'], { env: { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') }, input: 'piped\n', encoding: 'utf8', windowsHide: true });
+  assert.equal(r.stdout, 'piped\n');
+});
+
+test('heavy.sh: killing the wrapper with SIGKILL kills the job, so the lock is never free while it runs (#78)', unixOnly, async () => {
+  const dir = tmp();
+  const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
+  const a = spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', `echo $$ > "${dir}/pid"; sleep 30`], { env, windowsHide: true });
+  await sleep(500);
+  a.kill('SIGKILL');
+  await sleep(500);
+  const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
+  assert.throws(() => process.kill(pid, 0), 'the job outlived its wrapper');
+});
+
+test('shims: a second route to the shim folder does not make it loop, and watchers and --prefix are handled (#78)', unixOnly, () => {
+  const dir = tmp();
+  mkdirSync(join(dir, 'real'));
+  exe(join(dir, 'real', 'npm'), 'echo "real npm $* held=${HEAVY_LOCK_HELD:-no}"');
+  const twin = join(SCRIPTS, 'shims', '..', 'shims');
+  const env = { PATH: `${SCRIPTS}shims:${twin}:${join(dir, 'real')}:${process.env.PATH}`, RC_HEAVY_LOCK: join(dir, 'lock') };
+  const run = (cmd) => spawnSync('bash', ['-c', cmd], { env, encoding: 'utf8', timeout: 5000, windowsHide: true });
+  assert.equal(run('npm --version').stdout.trim(), 'real npm --version held=no');
+  assert.match(run("npm run test:watch").stdout.trim(), /held=no$/);
+  assert.match(run("npm --prefix some/dir run build").stdout.trim(), /held=1$/);
+  assert.match(run("npm -w pkg test").stdout.trim(), /held=1$/);
+});
+
+test('a session scope kills a memory hog alone and leaves a neighbour in the same slice running (#78)', { skip: process.platform !== 'linux' && 'needs systemd' }, async (t) => {
+  const probe = spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '-p', 'MemoryMax=64M', '--', 'true'], { encoding: 'utf8', windowsHide: true });
+  if (probe.status !== 0) return t.skip('no user systemd with memory delegation here');
+  const dir = tmp();
+  const tag = `t${process.pid}`;
+  const scope = (name, mem, cmd) => spawn('systemd-run', ['--user', '--scope', '--quiet', '--collect', `-u`, `claude-session-${tag}-${name}`, '-p', `MemoryMax=${mem}`, '-p', 'MemorySwapMax=0', '--', ...cmd], { windowsHide: true });
+  const neighbour = scope('ok', '64M', ['sleep', '6']);
+  await sleep(500);
+  const hog = scope('hog', '64M', ['python3', '-I', '-c', 'b=[]\nfor i in range(40): b.append(bytearray(b"x")*(10*1024*1024))\nprint("survived")']);
+  const killed = await wait(hog);
+  assert.notEqual(killed.code, 0);
+  assert.doesNotMatch(killed.out, /survived/);
+  assert.equal(spawnSync('systemctl', ['--user', 'is-active', `claude-session-${tag}-ok.scope`], { encoding: 'utf8', windowsHide: true }).stdout.trim(), 'active');
+  assert.equal((await wait(neighbour)).code, 0);
+});

@@ -6,13 +6,15 @@
 #
 #   heavy.sh [--timeout SECONDS] [--name LABEL] -- command [args...]
 #
-# Waits up to RC_HEAVY_TIMEOUT (default 1800 s) and then exits 75 without
+# Waits up to RC_HEAVY_TIMEOUT (default 540 s, under the 10 minutes a tool call lasts) and then exits 75 without
 # running the command, saying who holds the lock. A job started from inside a
 # heavy job (npm run ci calling npm test) does not wait for itself.
 # Without flock (macOS) the command runs unlocked, with a notice.
+# Not covered: ./gradlew and other direct binaries, node --test, yarn/pnpm, and
+# browsers started outside a session (inside one they count against its cap).
 set -uo pipefail
 
-timeout="${RC_HEAVY_TIMEOUT:-1800}"
+timeout="${RC_HEAVY_TIMEOUT:-540}"
 label=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -46,8 +48,15 @@ printf '%s (pid %s, since %s)\n' "$label" "$$" "$(date -u +%H:%M:%SZ)" > "$holde
 
 export HEAVY_LOCK_HELD=1
 # The command does not inherit the lock descriptor, so a daemon it leaves
-# behind cannot keep the lock after the job ends.
-"$@" 9>&- &
+# behind (a Gradle daemon) cannot keep the lock after the job ends. Instead the
+# job dies with this wrapper (a SIGKILLed tool call), so the lock is never free
+# while the job still runs. <&0 keeps stdin: a background job otherwise gets
+# /dev/null and `echo x | npm test` reads nothing.
+if command -v setpriv >/dev/null 2>&1; then
+  setpriv --pdeathsig KILL "$@" 9>&- <&0 &
+else
+  "$@" 9>&- <&0 &
+fi
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null' TERM INT HUP
 wait "$child"; rc=$?
