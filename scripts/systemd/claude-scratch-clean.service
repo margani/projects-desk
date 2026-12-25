@@ -1,0 +1,13 @@
+# Installed by scripts/install-watcher.sh --with-scratch-clean.
+# Deletes old session scratchpads in /tmp/claude-<uid>/s that no live session
+# can own (scripts/lib/scratch-clean.mjs has the rules). A folder in doubt is
+# kept; the run exits 2 and the journal says which rule could not be checked.
+# Logs: journalctl --user -u claude-scratch-clean
+[Unit]
+Description=Delete old Claude Code session scratchpads
+
+[Service]
+Type=oneshot
+ExecStart=@NODE@ @REPO@/scripts/clean-scratch.mjs --apply
+Nice=19
+IOSchedulingClass=idle

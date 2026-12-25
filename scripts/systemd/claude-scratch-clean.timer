@@ -1,0 +1,11 @@
+# Installed by scripts/install-watcher.sh --with-scratch-clean.
+[Unit]
+Description=Delete old Claude Code session scratchpads daily
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
