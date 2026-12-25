@@ -97,6 +97,10 @@ known() {
 projects() {
   {
     for d in "$PROJECTS_DIR"/*/; do
+      # A symlink is another name for a checkout listed under its own name
+      # (projects-dashboard -> projects-desk); opening it would start a second
+      # session on the same files (#73).
+      [ -L "${d%/}" ] && continue
       p="$(basename "$d")"
       if known "$p"; then echo "$p"; fi
     done
@@ -127,7 +131,22 @@ claude_pid() {
   pane="$(tmux list-panes -t "$win" -F '#{pane_pid}' | head -n1)"
   pgrep -P "$pane" -x claude | head -n1
 }
-info() { jq -r "$2" "$SESSIONS_DIR/$1.json" 2>/dev/null; }
+# A session file is believed only while its pid still is the process that wrote
+# it: after a reboot a new session can get the pid of an old one, and its stale
+# file (idle for weeks, bridgeSessionId set) made `open` report a connection
+# that did not exist and `close-idle` close a session that had just started
+# (#70). `procStart` is field 22 of /proc/<pid>/stat; where there is no /proc
+# (macOS) or the file has no procStart, the file is trusted as before.
+info() {
+  local f="$SESSIONS_DIR/$1.json" want have
+  [ -f "$f" ] || return 0
+  want="$(jq -r '.procStart // empty' "$f" 2>/dev/null)"
+  if [ -n "$want" ] && [ -r "/proc/$1/stat" ]; then
+    have="$(sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | awk '{ print $20 }')"
+    [ "$have" = "$want" ] || return 0
+  fi
+  jq -r "$2" "$f" 2>/dev/null
+}
 # Text typed in the prompt but not sent: the last line starting with ❯. A
 # fresh session shows a dim placeholder there (Try "refactor <filepath>"),
 # which is not a draft, so dim runs (ESC[2m … ESC[0m/ESC[22m) are dropped.
@@ -262,9 +281,15 @@ remote_run() {
   # that machine, so nothing has to be cloned there and it always runs the
   # version from this machine. The remote paths are its own projects folder
   # and the status folder its sessions write to.
-  tar -C "$REPO" -cf - scripts/rc.sh scripts/rc-session.sh |
+  # close-idle needs the keep-open list and the limit of this machine's owner;
+  # a non-interactive ssh shell has neither, so it closed keep-open sessions (#72).
+  local extra=""
+  [ -z "${RC_KEEP_OPEN:-}" ] || extra+="RC_KEEP_OPEN=$(printf %q "$RC_KEEP_OPEN") "
+  [ -z "${RC_IDLE_HOURS:-}" ] || extra+="RC_IDLE_HOURS=$(printf %q "$RC_IDLE_HOURS") "
+  # hub/CLAUDE.md too: `open hub` links it into the hub folder.
+  tar -C "$REPO" -cf - scripts/rc.sh scripts/rc-session.sh hub/CLAUDE.md |
     ssh -o BatchMode=yes -o ConnectTimeout="${RC_SSH_TIMEOUT:-5}" -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-      -- "$alias" "PATH=\"\$HOME/.local/bin:\$PATH\"; d=\"\$HOME/.cache/projects-desk-rc\"; mkdir -p \"\$d\" && tar -xf - -C \"\$d\" && RC_MACHINE=$(printf %q "$m") PROJECTS_DIR=\"\$HOME\"/$(printf %q "$pdir") RC_STATUS_DIR=\"\$HOME\"/$(printf %q "$pdir")/projects-dashboard/status \"\$d\"/scripts/rc.sh $(printf '%q ' "$@")"
+      -- "$alias" "PATH=\"\$HOME/.local/bin:\$PATH\"; d=\"\$HOME/.cache/projects-desk-rc\"; mkdir -p \"\$d\" && tar -xf - -C \"\$d\" && RC_MACHINE=$(printf %q "$m") PROJECTS_DIR=\"\$HOME\"/$(printf %q "$pdir") RC_STATUS_DIR=\"\$HOME\"/$(printf %q "$pdir")/projects-dashboard/status ${extra}\"\$d\"/scripts/rc.sh $(printf '%q ' "$@")"
   rc=${PIPESTATUS[1]}
   if [ "$rc" -eq 255 ]; then
     echo "rc: machine $m ($alias) is unreachable: off, asleep, or ssh refused" >&2
@@ -279,13 +304,14 @@ cmd_list() {
     local pid st
     pid="$(claude_pid "$p")"
     if [ -z "$pid" ]; then
-      printf '%-10s %-6s %-18s %-8s %-8s %-6s %s\n' "$LOCAL_MACHINE" claude "$p" closed "" "" "$(has_status "$p" || echo "(no status file yet)")"
+      printf '%-10s %-6s %-18s %-8s %-8s %-6s %s\n' "$LOCAL_MACHINE" claude "$p" closed "" "" "$([ "$p" = hub ] || has_status "$p" || echo "(no status file yet)")"
       continue
     fi
     st="$(info "$pid" '.status // "starting"')"
     trust_prompt "$p" && st="needs-trust"
-    printf '%-10s %-6s %-18s %-8s %-8s %-6s %s%s\n' "$LOCAL_MACHINE" claude "$p" open "$st" "$(idle_hours "$pid")h" "$(info "$pid" '.name // "-"')" \
-      "$(if [ "$p" != hub ] && ! has_status "$p"; then echo "  (no status file yet)"; fi)"
+    printf '%-10s %-6s %-18s %-8s %-8s %-6s %s%s%s\n' "$LOCAL_MACHINE" claude "$p" open "$st" "$(idle_hours "$pid")h" "$(info "$pid" '.name // "-"')" \
+      "$(if [ "$p" != hub ] && ! has_status "$p"; then echo "  (no status file yet)"; fi)" \
+      "$(if [ "$st" = waiting ]; then echo "  (waiting for an answer to a prompt: read tmux window $SESSION:$p)"; fi)"
   done
   local w
   for w in $(tmux list-windows -t "$AGY_SESSION" -F '#{window_name}' 2>/dev/null); do
@@ -295,14 +321,23 @@ cmd_list() {
     printf '%-10s %-6s %-18s %-8s %-8s %-6s %s\n' "$LOCAL_MACHINE" agy "$w" "$st" "" "" "$(agy_link "$w")"
   done
   # Every configured machine, minus its header; one that is off is one row.
-  local m out
+  # Asked in parallel: each machine that is off costs the whole ssh timeout, and
+  # one after another they added up (5 s per machine, #73). Printed in config order.
+  local m out tmp; tmp="$(mktemp -d)"
+  trap 'rm -rf "${tmp:?}"' EXIT INT TERM
   for m in $(remote_machines); do
-    if out="$(remote_run "$m" list 2>&1)"; then
+    ( remote_run "$m" list > "$tmp/$m.out" 2>&1; echo $? > "$tmp/$m.rc" ) &
+  done
+  wait
+  for m in $(remote_machines); do
+    out="$(cat "$tmp/$m.out" 2>/dev/null)"
+    if [ "$(cat "$tmp/$m.rc" 2>/dev/null)" = 0 ]; then
       echo "$out" | tail -n +2
     else
       printf '%-10s %s\n' "$m" "unreachable: $(echo "$out" | tail -n1 | sed "s/^rc: //")"
     fi
   done
+  rm -rf "${tmp:?}"; trap - EXIT INT TERM
 }
 
 cmd_where() {
@@ -514,11 +549,22 @@ cmd_close() {
   fi
   # A draft would swallow /exit; clear the line first when forcing.
   [ -n "$(draft "$p")" ] && tmux send-keys -t "$(window_of "$p")" C-u
-  if [ "$(info "$pid" '.status')" = busy ]; then
-    # Interrupt the running turn first, as Esc does in the terminal.
+  # Only a forced close interrupts anything, and for every status but idle: a
+  # session waiting at a permission or question dialog got /exit and Enter typed
+  # into it, which could approve the pending call (#69). Escape cancels the
+  # dialog or the turn, as in the terminal. A plain close never gets here
+  # unless the session was idle a moment ago.
+  if [ -n "$force" ] && [ "$(info "$pid" '.status')" != idle ]; then
     tmux send-keys -t "$(window_of "$p")" Escape; sleep 2
   fi
   tmux send-keys -t "$(window_of "$p")" -l '/exit'; sleep 0.5
+  # A message from the phone may have started a turn since the check above;
+  # Enter would then queue /exit into the owner's turn.
+  if [ -z "$force" ] && [ "$(info "$pid" '.status')" != idle ]; then
+    tmux send-keys -t "$(window_of "$p")" C-u
+    echo "$p became busy while closing; not closed." >&2
+    return 2
+  fi
   tmux send-keys -t "$(window_of "$p")" Enter
   for _ in $(seq 30); do
     kill -0 "$pid" 2>/dev/null || break
@@ -543,6 +589,7 @@ cmd_close_idle() {
       echo "keep $p: in RC_KEEP_OPEN"; kept=$((kept + 1))
     elif [ -n "$why" ]; then
       echo "keep $p: $why"; kept=$((kept + 1))
+      [ "$(info "$pid" '.status')" = waiting ] && echo "NEEDS-ANSWER $p: waiting at a prompt since $(idle_hours "$pid") h; read tmux window $SESSION:$p"
     elif [ "$h" -lt "$IDLE_HOURS" ]; then
       echo "keep $p: idle ${h}h"; kept=$((kept + 1))
     elif cmd_close "$p"; then

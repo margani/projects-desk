@@ -113,3 +113,17 @@ test('the remote command works in sh and zsh, with and without status files', { 
     assert.deepEqual(parseRemote(run()).map((f) => [f.project, f.text]), [['demo', '{"a":1}\n']], shell);
   }
 });
+
+test('remote status: a newer remote copy keeps the activity this machine wrote, and a project without local activity takes the remote file as it is (#74)', async () => {
+  const dir = folder();
+  writeFileSync(join(dir, 'demo.json'), JSON.stringify({ a: 0, activity: { days: [1, 2] } }));
+  utimesSync(join(dir, 'demo.json'), 1000, 1000);
+  writeFileSync(join(dir, 'plain.json'), '{"a":0}');
+  utimesSync(join(dir, 'plain.json'), 1000, 1000);
+  const out = remoteOut([['demo', 2000, '{"a":1,"activity":null}'], ['plain', 2000, '{"a":1}']]);
+  await pullRemoteStatus(config, dir, { run: ok(out) });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8')), { a: 1, activity: { days: [1, 2] } });
+  assert.equal(readFileSync(join(dir, 'plain.json'), 'utf8'), '{"a":1}\n');
+  // Pulled again with nothing newer: left alone.
+  assert.deepEqual(await pullRemoteStatus(config, dir, { run: ok(out) }), []);
+});

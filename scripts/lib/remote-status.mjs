@@ -75,7 +75,19 @@ export async function pullRemoteStatus(config, statusDir, { run = runProgram, ti
       const local = await stat(target).catch(() => null);
       if (local && Math.floor(local.mtimeMs / 1000) >= f.mtime) continue;
       if (local && (await readFile(target, 'utf8')) === f.text) continue;
-      await writeFile(`${target}.tmp`, f.text);
+      // The daily activity job writes only this machine's copy, so a newer remote
+      // copy (which never carries it) must not wipe it until the next day (#74).
+      let text = f.text;
+      if (local) {
+        try {
+          const mine = JSON.parse(await readFile(target, 'utf8'));
+          const theirs = JSON.parse(f.text);
+          if (mine && typeof mine.activity === 'object' && mine.activity !== null && theirs && typeof theirs === 'object' && !Array.isArray(theirs)) {
+            text = JSON.stringify({ ...theirs, activity: mine.activity }, null, 2) + '\n';
+          }
+        } catch { /* an unreadable local copy is simply replaced */ }
+      }
+      await writeFile(`${target}.tmp`, text);
       await utimes(`${target}.tmp`, f.mtime, f.mtime);
       await rename(`${target}.tmp`, target);
       log.push(`PULLED ${f.project} from ${machine}`);

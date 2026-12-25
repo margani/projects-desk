@@ -60,7 +60,10 @@ publish_once() {
     now_seen+="$name $sha"$'\n'
     grep -qxF "$name $sha" "$seen_file" 2>/dev/null || fresh+=("$name")
   done < <(grep '^INVALID ' <<<"$out")
-  printf '%s' "$now_seen" > "$seen_file"
+  # A failed sync (not 0, not the empty-folder 2) prints no INVALID lines: keep
+  # the old list, or every still-broken file is announced again after recovery.
+  # Keys printed by a run that failed later are added to it.
+  if (( rc == 0 || rc == 2 )); then printf '%s' "$now_seen" > "$seen_file"; else printf '%s' "$now_seen" >> "$seen_file"; fi
   if (( ${#fresh[@]} )); then
     notify "Invalid JSON, not published: ${fresh[*]}. See journalctl --user -u projects-dashboard-publish" critical
   fi

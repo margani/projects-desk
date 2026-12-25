@@ -311,3 +311,17 @@ test('isAlive: a zombie is not alive', { skip: process.platform !== 'linux' }, a
   }
   assert.equal(isAlive(process.pid), true);
 });
+
+test('publishOutcome: a failed sync keeps the list of broken files already announced (#74)', () => {
+  const before = { failures: 0, invalid: ['demo abc123'] };
+  const failed = publishOutcome(before, 1, 'curl: (6) Could not resolve host');
+  assert.deepEqual(failed.state.invalid, ['demo abc123']);
+  const recovered = publishOutcome(failed.state, 0, 'INVALID demo abc123: Unexpected token');
+  assert.deepEqual(recovered.notices, [], 'the same broken file is not announced twice');
+});
+
+test('publishOutcome: broken files printed by a run that then failed are remembered too (#74)', () => {
+  const failed = publishOutcome({ failures: 0, invalid: ['a 1'] }, 1, 'INVALID b 2: bad\nError: D1 down');
+  assert.deepEqual(failed.state.invalid.sort(), ['a 1', 'b 2']);
+  assert.deepEqual(publishOutcome(failed.state, 1, 'Error: D1 down').notices, [], 'no second notice for b');
+});
