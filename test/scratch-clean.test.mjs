@@ -181,7 +181,7 @@ test('an empty root is reported as empty, not as a failure', unixOnly, () => {
   assert.deepEqual(r.problems, []);
 });
 
-test('the CLI is a dry run unless --apply is given', unixOnly, async () => {
+test('the CLI is a dry run unless --apply is given', { skip: process.platform !== 'linux' && 'the CLI reads the real /proc, which only Linux has; elsewhere it keeps everything on purpose' }, async () => {
   const { spawnSync } = await import('node:child_process');
   const w = world();
   const p = w.pad('111111111111');
