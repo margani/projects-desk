@@ -83,6 +83,10 @@ export function publishOutcome(previous, code, output) {
   }
   if (fresh.length) notices.push(`Invalid JSON, not published: ${fresh.join(' ')}. See: node scripts/watch.mjs --status`);
   if (code === 0 || code === 2) return { state: { failures: 0, invalid }, notices };
+  // A failed sync prints no INVALID lines (it fails before reading them), so
+  // `invalid` is empty by accident; forgetting the broken files would notify
+  // about each of them again once the sync recovers (#74).
+  invalid.splice(0, invalid.length, ...(previous.invalid ?? []));
   const failures = (previous.failures ?? 0) + 1;
   if (failures === FAILURES_BEFORE_NOTICE) {
     const reason = lines.find((l) => /^(curl: |cfapi: |Error: D1)/.test(l));

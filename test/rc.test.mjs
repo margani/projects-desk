@@ -34,6 +34,7 @@ function rc(snippet, { screen = '', sessions = {}, folders = {}, windows = ['dem
   writeFileSync(join(dir, 'windows'), windows.join('\n') + '\n');
   writeFileSync(join(dir, 'bin', 'tmux'), `#!/bin/sh
 case "$1" in
+  send-keys) echo "$*" >> "${dir}/keys" ;;
   capture-pane) cat "${dir}/screen" ;;
   list-windows)
     case "$*" in
@@ -71,6 +72,7 @@ ${snippet}`;
       PROJECTS_DIR: work,
       RC_IDLE_HOURS: '',
       RC_KEEP_OPEN: '',
+      KEYS: join(dir, 'keys'),
       ...env,
     },
     encoding: 'utf8',
@@ -206,7 +208,7 @@ test('rc.sh: open starts fresh; open --resume passes RC_RESUME=1 to the window',
 // --- other machines (#27) -----------------------------------------------------
 // rc.sh itself runs, with a fake ssh that records what it was asked and answers
 // per host from files, and a fake tmux that has no windows (nothing local is open).
-function machines({ config, sshReply = {}, args }) {
+function machines({ config, sshReply = {}, args, env = {}, sshDelay = 0 }) {
   const dir = mkdtempSync(join(tmpdir(), 'rc-machines-'));
   for (const d of ['bin', 'sessions', 'status', 'work']) mkdirSync(join(dir, d));
   mkdirSync(join(dir, 'work', 'demo'));
@@ -217,6 +219,7 @@ function machines({ config, sshReply = {}, args }) {
   writeFileSync(join(dir, 'bin', 'ssh'), `#!/bin/bash
 while [ "$1" != -- ]; do shift; done; shift
 host="$1"; shift
+sleep ${sshDelay}
 echo "$host $*" >> "${dir}/ssh.log"
 tar -tf - >> "${dir}/ssh.stdin" 2>/dev/null
 [ -f "${dir}/reply-$host" ] || exit 255
@@ -227,7 +230,7 @@ exit 0
   writeFileSync(join(dir, 'desk.config.json'), JSON.stringify(config));
   for (const [host, text] of Object.entries(sshReply)) writeFileSync(join(dir, `reply-${host}`), text);
   const r = spawnSync('bash', [RC, ...args], {
-    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, CLAUDE_CONFIG_DIR: dir, RC_STATUS_DIR: join(dir, 'status'), PROJECTS_DIR: join(dir, 'work'), RC_CONFIG: join(dir, 'desk.config.json'), RC_SSH_TIMEOUT: '2' },
+    env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, CLAUDE_CONFIG_DIR: dir, RC_STATUS_DIR: join(dir, 'status'), PROJECTS_DIR: join(dir, 'work'), RC_CONFIG: join(dir, 'desk.config.json'), RC_SSH_TIMEOUT: '2', RC_KEEP_OPEN: '', RC_IDLE_HOURS: '', ...env },
     encoding: 'utf8',
   });
   let log = '';
@@ -475,3 +478,102 @@ test('rc.sh: a name agy did not confirm is not reported as set', unixOnly, () =>
   assert.match(out, /demo is open with agy \(not renamed\) under machine claude/);
   assert.doesNotMatch(out, /with agy: "demo on claude"/);
 });
+
+// --- closing and stale session files (audit of 2026-12-25: #69, #70, #71, #72, #73) ---
+// A throwaway process stands in for the claude process: `close` waits for it to exit.
+const closeSnippet = (status, flags = '') => `touch "$KEYS"
+sleep 3 & P=$!
+echo '{"status":"${status}","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"
+claude_pid() { echo $P; }
+cmd_close ${flags} demo 2>&1; echo "exit $?"; cat "$KEYS"`;
+
+test('rc.sh: close --force on a session waiting at a dialog sends Escape before /exit, never Enter into the dialog (#69)', unixOnly, () => {
+  const out = rc(closeSnippet('waiting', '--force'), { screen: promptScreen('') });
+  const keys = out.split('\n').filter((l) => l.startsWith('send-keys'));
+  assert.match(keys[0], /Escape/, out);
+  assert.match(keys[1], /\/exit/);
+  assert.match(keys[2], /Enter/);
+});
+
+test('rc.sh: close without --force refuses a waiting session and types nothing (#69)', unixOnly, () => {
+  const out = rc(closeSnippet('waiting'), { screen: promptScreen('') });
+  assert.match(out, /still working \(status waiting\)/);
+  assert.match(out, /exit 2/);
+  assert.doesNotMatch(out, /send-keys/);
+});
+
+test('rc.sh: a plain close of an idle session sends no Escape (#69)', unixOnly, () => {
+  const out = rc(closeSnippet('idle'), { screen: promptScreen('') });
+  assert.doesNotMatch(out, /Escape/);
+  assert.match(out, /send-keys .*\/exit/);
+});
+
+test('rc.sh: a plain close backs out when a turn started while it typed /exit (#69)', unixOnly, () => {
+  // The session file turns busy right after /exit was typed.
+  const snippet = `touch "$KEYS"
+sleep 3 & P=$!
+echo '{"status":"idle","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"
+claude_pid() { echo $P; }
+tmux() { command tmux "$@"; if [ "$1" = send-keys ] && [ "\${5:-}" = /exit ]; then echo '{"status":"busy"}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"; fi; }
+cmd_close demo 2>&1; echo "exit $?"; cat "$KEYS"`;
+  const out = rc(snippet, { screen: promptScreen('') });
+  assert.match(out, /became busy/);
+  assert.match(out, /exit 2/);
+  assert.doesNotMatch(out, /Enter/);
+});
+
+test('rc.sh: a session file whose pid now belongs to another process is not believed (#70)', unixOnly, () => {
+  // Our own shell's pid, with a procStart that is not its start time.
+  const snippet = (start) => `echo "{\"status\":\"idle\",\"procStart\":\"$1\"}" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ '.status // "none"'`;
+  const real = rc(`s=$(sed 's/^.*) //' /proc/$$/stat | awk '{ print $20 }'); printf '{"status":"idle","procStart":"%s"}' "$s" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`);
+  assert.equal(real, 'idle');
+  assert.equal(rc(`echo '{"status":"idle","procStart":"1"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`), '');
+  assert.equal(rc(`echo '{"status":"idle"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`), 'idle', 'no procStart: trusted');
+}, { skip: process.platform !== 'linux' && 'needs /proc' });
+
+test('rc.sh: close-idle names a session waiting at a prompt instead of only keeping it (#71)', unixOnly, () => {
+  const out = rc(`sleep 3 & P=$!
+echo '{"status":"waiting","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"
+claude_pid() { echo $P; }
+projects() { echo demo; }
+cmd_close_idle`, { screen: promptScreen('') });
+  assert.match(out, /keep demo: status waiting/);
+  assert.match(out, /NEEDS-ANSWER demo: waiting at a prompt/);
+});
+
+test('rc.sh: close-idle --on forwards the keep-open list and the idle limit (#72)', unixOnly, () => {
+  const run = (env) => {
+    const dir = mkdtempSync(join(tmpdir(), 'rc-fwd-'));
+    return { dir, env };
+  };
+  void run;
+  const r = machinesWithEnv({ RC_KEEP_OPEN: 'chogan files', RC_IDLE_HOURS: '48' });
+  assert.match(r.log, /RC_KEEP_OPEN=chogan\\ files RC_IDLE_HOURS=48 "\$d"\/scripts\/rc\.sh close-idle/);
+  assert.equal(r.stdinTar.includes('hub/CLAUDE.md'), true, 'the hub instructions travel too');
+});
+
+test('rc.sh: a symlink to another project is not listed as a project (#73)', unixOnly, () => {
+  const out = rc(`ln -s "$PROJECTS_DIR/demo" "$PROJECTS_DIR/alias"; projects`, { folders: { demo: ['conversation'] }, windows: [] });
+  assert.equal(out, 'demo');
+});
+
+test('rc.sh: a closed hub row has no "no status file" note (#73)', unixOnly, () => {
+  const r = machines({ config: twoMachines, args: ['list'] });
+  const hub = r.stdout.split('\n').find((l) => /\bhub\b/.test(l));
+  assert.ok(hub);
+  assert.doesNotMatch(hub, /no status file/);
+});
+
+test('rc.sh: list asks the machines in parallel, so two machines that are off cost one timeout (#73)', unixOnly, () => {
+  const config = { machines: { a: { ssh: 'ha' }, b: { ssh: 'hb' }, c: { ssh: 'hc' } } };
+  const t = Date.now();
+  const r = machines({ config, args: ['list'], sshDelay: 1 });
+  assert.ok(Date.now() - t < 2800, `took ${Date.now() - t} ms`);
+  assert.match(r.stdout, /^a\s+unreachable/m);
+  assert.match(r.stdout, /^b\s+unreachable/m);
+  assert.match(r.stdout, /^c\s+unreachable/m);
+});
+
+function machinesWithEnv(env) {
+  return machines({ config: twoMachines, sshReply: { laptop: 'closed 0\n' }, args: ['close-idle', '--on', 'hm-pc'], env });
+}

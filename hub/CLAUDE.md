@@ -16,7 +16,11 @@ do a project's work yourself.
 Use `scripts/rc.sh` in the projects-desk checkout:
 
 - `rc.sh list` — every project: open or closed, its status (idle, busy,
-  shell = a background command is running), hours idle and its session name.
+  shell = a background command is running, waiting = it is stopped at a
+  permission or question dialog and nobody has answered: read its tmux window
+  with `tmux capture-pane -p -t claude-rc:<project>` and tell the owner what it
+  asks; `close-idle` prints `NEEDS-ANSWER` for these and never closes them),
+  hours idle and its session name.
   Every session is named `<project> on <machine>` (`my-project on claude`; you are
   `hub on claude`). `rc.sh` takes the plain project name.
 - `rc.sh open <project>` — starts a new conversation for that project in its

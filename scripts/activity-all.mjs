@@ -7,7 +7,7 @@
 // A project's checkout is found by matching its repo_url against the origin of
 // every git repo under ~/projects (or ACTIVITY_ROOTS, separated like PATH).
 // Per-project options live in activity.config.json.
-import { readFile, writeFile, readdir } from 'node:fs/promises';
+import { readFile, writeFile, readdir, rename } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -66,7 +66,9 @@ for (const file of files) {
     // Re-read just before writing: a session may have updated the file meanwhile.
     const fresh = JSON.parse(await readFile(full, 'utf8'));
     applyActivity(fresh, activity, CURRENT_SCHEMA_VERSION);
-    await writeFile(full, JSON.stringify(fresh, null, 2) + '\n');
+    // Written beside and renamed, so a pull or a reader never sees half a file (#74).
+    await writeFile(`${full}.tmp`, JSON.stringify(fresh, null, 2) + '\n');
+    await rename(`${full}.tmp`, full);
     console.log(`ok       ${name}: ${summarize(activity)}`);
   } catch (err) {
     failed++;
