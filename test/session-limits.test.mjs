@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPTS = fileURLToPath(new URL('../scripts/', import.meta.url));
 const unixOnly = { skip: process.platform === 'win32' && 'needs bash and symlinks' };
+// macOS has no flock: heavy.sh then runs the job unlocked, with a notice, so the
+// tests that need a real lock cannot run there.
+const hasFlock = spawnSync('sh', ['-c', 'command -v flock'], { windowsHide: true }).status === 0;
+const needsFlock = { skip: (process.platform === 'win32' && 'needs bash') || (!hasFlock && 'needs flock') };
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'limits-test-')));
 const exe = (path, body) => { writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); };
 const sh = (script, env = {}) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true });
@@ -47,7 +51,7 @@ test('rc-session.sh: no user bus means a plain run, as before (#78)', unixOnly, 
   assert.match(r.stdout, /^claude /);
 });
 
-test('heavy.sh: two jobs take turns, never overlapping (#78)', unixOnly, async () => {
+test('heavy.sh: two jobs take turns, never overlapping (#78)', needsFlock, async () => {
   const dir = tmp();
   const log = join(dir, 'log');
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
@@ -62,7 +66,7 @@ test('heavy.sh: two jobs take turns, never overlapping (#78)', unixOnly, async (
   assert.match(rb.out, /another heavy job holds the lock/);
 });
 
-test('heavy.sh: gives up after the timeout without running the command, says who holds the lock, and passes the exit code through (#78)', unixOnly, async () => {
+test('heavy.sh: gives up after the timeout without running the command, says who holds the lock, and passes the exit code through (#78)', needsFlock, async () => {
   const dir = tmp();
   const marker = join(dir, 'ran');
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
@@ -86,7 +90,7 @@ test('heavy.sh: a heavy job started inside a heavy job does not wait for itself 
   assert.match(r.stdout, /inner ran/);
 });
 
-test('shims: build, test and Playwright runs take the lock; install, dev servers and --version do not (#78)', unixOnly, () => {
+test('shims: build, test and Playwright runs take the lock; install, dev servers and --version do not (#78)', needsFlock, () => {
   const dir = tmp();
   mkdirSync(join(dir, 'real'));
   for (const n of ['npm', 'npx', 'gradle', 'playwright']) exe(join(dir, 'real', n), `echo "${n} $* held=\${HEAVY_LOCK_HELD:-no}"`);
@@ -102,7 +106,7 @@ test('shims: build, test and Playwright runs take the lock; install, dev servers
   assert.match(run('npm run build'), /^npm run build held=1$/, 'the real program gets the original arguments');
 });
 
-test('shims: with the lock held elsewhere a build waits, and past the timeout it is not run (#78)', unixOnly, async () => {
+test('shims: with the lock held elsewhere a build waits, and past the timeout it is not run (#78)', needsFlock, async () => {
   const dir = tmp();
   mkdirSync(join(dir, 'real'));
   exe(join(dir, 'real', 'npm'), `touch "${join(dir, 'ran')}"`);
@@ -122,7 +126,7 @@ test('heavy.sh: stdin reaches the job (#78)', unixOnly, () => {
   assert.equal(r.stdout, 'piped\n');
 });
 
-test('heavy.sh: killing the wrapper with SIGKILL kills the job, so the lock is never free while it runs (#78)', unixOnly, async () => {
+test('heavy.sh: killing the wrapper with SIGKILL kills the job, so the lock is never free while it runs (#78)', needsFlock, async () => {
   const dir = tmp();
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
   const a = spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', `echo $$ > "${dir}/pid"; sleep 30`], { env, windowsHide: true });
@@ -133,7 +137,7 @@ test('heavy.sh: killing the wrapper with SIGKILL kills the job, so the lock is n
   assert.throws(() => process.kill(pid, 0), 'the job outlived its wrapper');
 });
 
-test('shims: a second route to the shim folder does not make it loop, and watchers and --prefix are handled (#78)', unixOnly, () => {
+test('shims: a second route to the shim folder does not make it loop, and watchers and --prefix are handled (#78)', needsFlock, () => {
   const dir = tmp();
   mkdirSync(join(dir, 'real'));
   exe(join(dir, 'real', 'npm'), 'echo "real npm $* held=${HEAVY_LOCK_HELD:-no}"');
