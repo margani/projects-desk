@@ -582,3 +582,20 @@ remote_machines() { :; }
 cmd_list`, { screen: promptScreen('') });
   assert.match(out, /demo\s+open\s+waiting.*waiting for an answer to a prompt/);
 });
+
+test('rc.sh open: refuses with a clear message when little memory is available, except for the hub (#78)', unixOnly, () => {
+  const low = { env: { RC_FAKE_AVAIL_MB: '1500' }, folders: { demo: ['conversation'] } };
+  const out = rc('( cmd_open demo ) 2>&1; echo "exit $?"', low);
+  assert.match(out, /not opening demo: only 1500 MB of memory is available here \(needs 4096 MB/);
+  assert.match(out, /exit [1-9]/);
+  assert.equal(rc('ensure_memory hub; echo "hub $?"', low), 'hub 0');
+  assert.equal(rc('ensure_memory demo; echo "demo $?"', { ...low, env: { RC_FAKE_AVAIL_MB: '8000' } }), 'demo 0');
+  assert.equal(rc('ensure_memory demo; echo "demo $?"', { ...low, env: { RC_FAKE_AVAIL_MB: '1500', RC_MIN_AVAIL_MB: '1000' } }), 'demo 0');
+  assert.match(rc('( ensure_memory demo ) 2>&1; true', { ...low, env: { RC_FAKE_AVAIL_MB: '1500', RC_MIN_AVAIL_MB: '2000' } }), /needs 2000 MB/);
+});
+
+test('rc.sh open: a project that is already open is not refused for memory (#78)', unixOnly, () => {
+  const out = rc('claude_pid() { echo 99; }; info() { echo demo; }; ( cmd_open demo ) 2>&1; echo "exit $?"', { env: { RC_FAKE_AVAIL_MB: '10' }, folders: { demo: ['conversation'] } });
+  assert.match(out, /demo is already open/);
+  assert.match(out, /exit 0/);
+});

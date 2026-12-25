@@ -72,6 +72,24 @@ fi
 # mode classifier decides instead. Claude Code ignores it in a settings "env"
 # block, so it has to be here. Needs v2.1.281 or later.
 export CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT=1
+# Heavy builds and test runs started by this session take turns through one lock
+# (scripts/heavy.sh), by way of the npm/npx/gradle/playwright shims (#78).
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ "${RC_HEAVY_SHIMS:-1}" = 0 ] || export PATH="$here/shims:$PATH"
+
+# Each session runs in its own systemd scope with a memory cap, all under one
+# slice with a total cap, so one runaway job is killed alone instead of
+# starving every session and Remote Control (2026-12-25, #78). systemd-run
+# --scope replaces itself with the command, so the pid, the session file and
+# the tmux window keep working. Without a user systemd (macOS, no bus) the
+# command runs as before. No MemoryHigh: below MemoryMax it throttles a runaway
+# process forever (tested: it crawled in uninterruptible sleep, never killed),
+# which looks exactly like the stall this is meant to prevent.
+if [ "${RC_SCOPE:-1}" != 0 ] && command -v systemd-run >/dev/null 2>&1 && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+  unit="claude-session-$(printf %s "${name%% on *}" | sed 's/[^A-Za-z0-9]/-/g')-$$"
+  cmd=(systemd-run --user --scope --quiet --collect "--slice=${RC_SCOPE_SLICE:-claude-sessions.slice}" -u "$unit"
+    -p "MemoryMax=${RC_SESSION_MEM_MAX:-4G}" -p MemorySwapMax=0 -- "${cmd[@]}")
+fi
 # RC_DRY_RUN=1 prints the command instead of running it.
 if [ -n "${RC_DRY_RUN:-}" ]; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
 exec "${cmd[@]}"

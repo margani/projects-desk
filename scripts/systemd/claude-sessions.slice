@@ -1,0 +1,13 @@
+[Unit]
+Description=Claude Code sessions: one shared memory and CPU cap (each session also has its own scope, rc-session.sh)
+
+# 2026-12-25 (#78): sessions used to share claude-hub.service's cgroup, so one
+# runaway job stalled all of them. Each new session now runs in its own scope
+# (4G) inside this slice. The total is below the 16G container so the system,
+# Chrome and the timers keep room; sessions opened before this change stay in
+# claude-hub.service (12G/13G) until they are reopened. No MemoryHigh: it only
+# throttles a runaway process forever instead of killing it.
+[Slice]
+MemoryMax=9G
+MemorySwapMax=1G
+CPUQuota=300%
