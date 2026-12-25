@@ -194,7 +194,7 @@ export function apply(result, ctx) {
       if (referencedByProcess(real, ctx?.procDir, ctx?.uid) !== false) throw new Error('now in use or not checkable');
       try { rmSync(real, { recursive: true, force: false }); }
       catch (err) {
-        if (err.code !== 'EACCES' && err.code !== 'EPERM') throw err;
+        if (!['EACCES', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err; // macOS reports ENOTEMPTY when a child could not be unlinked
         makeWritable(real);
         rmSync(real, { recursive: true, force: false });
       }
