@@ -21,6 +21,12 @@ const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'limits-test-')));
 const exe = (path, body) => { writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); };
 const sh = (script, env = {}) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true });
 const wait = (child) => new Promise((resolve) => { let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; }); child.on('close', (code) => resolve({ code, out })); });
+// A killed process nobody reaps (a build container with no init) stays a zombie,
+// and kill(pid, 0) still succeeds for it: read its state from /proc instead.
+const running = (pid) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  try { return !/^\d+ \(.*\) [ZX]/.test(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return true; }
+};
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('rc-session.sh: runs claude in its own capped scope under the shared slice, and RC_SCOPE=0 turns it off (#78)', unixOnly, async () => {
@@ -134,7 +140,7 @@ test('heavy.sh: killing the wrapper with SIGKILL kills the job, so the lock is n
   a.kill('SIGKILL');
   await sleep(500);
   const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
-  assert.throws(() => process.kill(pid, 0), 'the job outlived its wrapper');
+  assert.equal(running(pid), false, 'the job outlived its wrapper');
 });
 
 test('shims: a second route to the shim folder does not make it loop, and watchers and --prefix are handled (#78)', needsFlock, () => {
