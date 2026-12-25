@@ -522,14 +522,14 @@ cmd_close demo 2>&1; echo "exit $?"; cat "$KEYS"`;
   assert.doesNotMatch(out, /Enter/);
 });
 
-test('rc.sh: a session file whose pid now belongs to another process is not believed (#70)', unixOnly, () => {
+test('rc.sh: a session file whose pid now belongs to another process is not believed (#70)', { skip: process.platform !== 'linux' && 'needs /proc' }, () => {
   // Our own shell's pid, with a procStart that is not its start time.
   const snippet = (start) => `echo "{\"status\":\"idle\",\"procStart\":\"$1\"}" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ '.status // "none"'`;
   const real = rc(`s=$(sed 's/^.*) //' /proc/$$/stat | awk '{ print $20 }'); printf '{"status":"idle","procStart":"%s"}' "$s" > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`);
   assert.equal(real, 'idle');
   assert.equal(rc(`echo '{"status":"idle","procStart":"1"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`), '');
   assert.equal(rc(`echo '{"status":"idle"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`), 'idle', 'no procStart: trusted');
-}, { skip: process.platform !== 'linux' && 'needs /proc' });
+});
 
 test('rc.sh: close-idle names a session waiting at a prompt instead of only keeping it (#71)', unixOnly, () => {
   const out = rc(`sleep 3 & P=$!
