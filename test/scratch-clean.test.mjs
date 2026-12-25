@@ -4,7 +4,7 @@
 // wrong delete removes a live session's files (#67).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lutimesSync, rmSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, statSync, existsSync, realpathSync } from 'node:fs';
+import { chmodSync, lutimesSync, rmSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { plan, apply } from '../scripts/lib/scratch-clean.mjs';
@@ -198,3 +198,20 @@ test('the CLI is a dry run unless --apply is given', { skip: process.platform !=
 
 
 
+
+test('apply() removes a folder holding read-only directories, such as a Go module cache', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'needs permission bits and a non-root user' }, () => {
+  const w = world();
+  const p = w.pad('333333333333');
+  const ro = join(p, 'scratchpad', 'gocache', 'mod');
+  mkdirSync(ro, { recursive: true });
+  writeFileSync(join(ro, 'a.go'), 'x');
+  const t = new Date(w.now - 10 * DAY);
+  for (const x of [join(ro, 'a.go'), ro, join(p, 'scratchpad', 'gocache'), join(p, 'scratchpad'), p]) utimesSync(x, t, t);
+  chmodSync(ro, 0o555);
+  chmodSync(join(p, 'scratchpad', 'gocache'), 0o555);
+  const r = plan({ root: w.root, sessionsDir: w.sessionsDir, now: w.now, procDir: w.procDir, uid: process.getuid?.() });
+  const out = apply(r, { procDir: w.procDir, uid: process.getuid?.() });
+  assert.equal(out.failed.length, 0, JSON.stringify(out.failed));
+  assert.equal(out.removed.length, 1);
+  assert.equal(existsSync(p), false);
+});

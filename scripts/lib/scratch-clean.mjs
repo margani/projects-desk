@@ -8,7 +8,7 @@
 // others, to the second). That is the owner rule here: never touch a folder
 // that could belong to a live session. Several folders can share one second;
 // all of them are kept, so the rule errs towards keeping.
-import { readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, realpathSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, realpathSync, existsSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 
 export const DEFAULTS = {
@@ -165,6 +165,18 @@ export function plan({ root, sessionsDir, now = Date.now(), procDir = '/proc', u
   return { root, items, problems };
 }
 
+// Go's module cache and some tools leave read-only (even mode 0) directories,
+// and rmSync then fails with EACCES halfway, leaving a half-deleted folder
+// whose fresh mtime keeps it for another 3 days. Owner-write is restored on
+// the directories of the one tree being deleted, never following symlinks.
+function makeWritable(dir) {
+  let st;
+  try { st = lstatSync(dir); } catch { return; }
+  if (!st.isDirectory()) return;
+  try { chmodSync(dir, st.mode | 0o700); } catch { return; }
+  for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) makeWritable(path.join(dir, e.name));
+}
+
 // Deletes the folders `plan` marked as not kept. Each is re-checked right before
 // removal (realpath still inside root, still a plain directory, no process
 // started using it meanwhile). Returns { removed, failed }.
@@ -180,7 +192,12 @@ export function apply(result, ctx) {
       const real = realpathSync(it.path);
       if (path.dirname(real) !== rootReal || !ID.test(path.basename(real))) throw new Error('outside the scratchpad root');
       if (referencedByProcess(real, ctx?.procDir, ctx?.uid) !== false) throw new Error('now in use or not checkable');
-      rmSync(real, { recursive: true, force: false });
+      try { rmSync(real, { recursive: true, force: false }); }
+      catch (err) {
+        if (!['EACCES', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err; // macOS reports ENOTEMPTY when a child could not be unlinked
+        makeWritable(real);
+        rmSync(real, { recursive: true, force: false });
+      }
       removed.push(it);
     } catch (err) {
       failed.push({ ...it, error: err.message });
