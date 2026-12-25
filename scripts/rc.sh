@@ -324,6 +324,7 @@ cmd_list() {
   # Asked in parallel: each machine that is off costs the whole ssh timeout, and
   # one after another they added up (5 s per machine, #73). Printed in config order.
   local m out tmp; tmp="$(mktemp -d)"
+  trap 'rm -rf "${tmp:?}"' EXIT INT TERM
   for m in $(remote_machines); do
     ( remote_run "$m" list > "$tmp/$m.out" 2>&1; echo $? > "$tmp/$m.rc" ) &
   done
@@ -336,7 +337,7 @@ cmd_list() {
       printf '%-10s %s\n' "$m" "unreachable: $(echo "$out" | tail -n1 | sed "s/^rc: //")"
     fi
   done
-  rm -rf "${tmp:?}"
+  rm -rf "${tmp:?}"; trap - EXIT INT TERM
 }
 
 cmd_where() {

@@ -542,11 +542,6 @@ cmd_close_idle`, { screen: promptScreen('') });
 });
 
 test('rc.sh: close-idle --on forwards the keep-open list and the idle limit (#72)', unixOnly, () => {
-  const run = (env) => {
-    const dir = mkdtempSync(join(tmpdir(), 'rc-fwd-'));
-    return { dir, env };
-  };
-  void run;
   const r = machinesWithEnv({ RC_KEEP_OPEN: 'chogan files', RC_IDLE_HOURS: '48' });
   assert.match(r.log, /RC_KEEP_OPEN=chogan\\ files RC_IDLE_HOURS=48 "\$d"\/scripts\/rc\.sh close-idle/);
   assert.equal(r.stdinTar.includes('hub/CLAUDE.md'), true, 'the hub instructions travel too');
@@ -577,3 +572,13 @@ test('rc.sh: list asks the machines in parallel, so two machines that are off co
 function machinesWithEnv(env) {
   return machines({ config: twoMachines, sshReply: { laptop: 'closed 0\n' }, args: ['close-idle', '--on', 'hm-pc'], env });
 }
+
+test('rc.sh: list marks a session waiting at a prompt (#71)', unixOnly, () => {
+  const out = rc(`sleep 3 & P=$!
+echo '{"status":"waiting","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"
+claude_pid() { echo $P; }
+projects() { echo demo; }
+remote_machines() { :; }
+cmd_list`, { screen: promptScreen('') });
+  assert.match(out, /demo\s+open\s+waiting.*waiting for an answer to a prompt/);
+});

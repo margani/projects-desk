@@ -86,7 +86,8 @@ export function publishOutcome(previous, code, output) {
   // A failed sync prints no INVALID lines (it fails before reading them), so
   // `invalid` is empty by accident; forgetting the broken files would notify
   // about each of them again once the sync recovers (#74).
-  invalid.splice(0, invalid.length, ...(previous.invalid ?? []));
+  // (A run that failed after printing some keeps those too.)
+  invalid.splice(0, invalid.length, ...new Set([...(previous.invalid ?? []), ...invalid]));
   const failures = (previous.failures ?? 0) + 1;
   if (failures === FAILURES_BEFORE_NOTICE) {
     const reason = lines.find((l) => /^(curl: |cfapi: |Error: D1)/.test(l));
