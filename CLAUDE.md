@@ -66,6 +66,12 @@ node scripts/watch.mjs --status   # the Windows/macOS runner: also --background,
 - `scripts/lib/claude-usage.mjs`, `claude-advice.mjs`: the optional Claude tab.
   The endpoint is undocumented, so every field is optional and a changed shape
   becomes a `problem`.
+- `scripts/clean-scratch.mjs`, `scripts/lib/scratch-clean.mjs`, the
+  `claude-scratch-clean` timer (daily 04:30): deletes old session scratchpads in
+  `/tmp/claude-1000/s`, which exist on `claude` only. The owner approved running
+  this timer on `claude` as an exception on 2026-12-25 (the global rule keeps
+  always-on services on `services`); it covers this timer only. Installed with
+  `scripts/install-watcher.sh --with-scratch-clean`, never by default.
 - `scripts/rc.sh`, `scripts/rc-session.sh`, `hub/CLAUDE.md`: optional Claude Code
   sessions in tmux.
 - `scripts/stop-gate.mjs`, `scripts/lib/stop-gate.mjs`: optional Claude Code
