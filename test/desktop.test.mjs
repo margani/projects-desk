@@ -162,9 +162,9 @@ test('Desktop: every icon shows its app\'s hostname under the name (#82)', async
     { name: 'Local', url: 'https://box.example.dev:8443/' },
   ]);
   const html = renderDesktop([ok(apps), ok(status('boreal', 'https://boreal.example'))], null);
-  const hosts = [...html.matchAll(/<span class="desk-host">(.*?)<\/span>/g)].map((m) => m[1]);
+  const hosts = [...html.matchAll(/<span class="desk-host">(.*?)<\/span>\s*<\/a>/g)].map((m) => m[1]);
   assert.equal(hosts.length, 3, 'one hostname per icon');
   // <wbr> lets a narrow column break after the subdomain.
-  assert.deepEqual(hosts.map((h) => h.replaceAll('<wbr>', '')), ['read.example.dev', 'boreal.example', 'box.example.dev:8443']);
-  assert.equal(hosts[0], 'read.<wbr>example.dev');
+  assert.deepEqual(hosts.map((h) => h.replace(/<[^>]+>/g, '')), ['read.example.dev', 'boreal.example', 'box.example.dev:8443']);
+  assert.equal(hosts[0], 'read.<wbr><span class="desk-domain">example.<wbr>dev</span>');
 });

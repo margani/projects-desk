@@ -42,9 +42,15 @@ function displayName(name) {
   return first.toUpperCase() + rest.join('');
 }
 
-// The hostname shown under the name. One <wbr>, after the subdomain, so a
-// narrow column wraps as "read." / "example.dev" and not before the last label.
-const hostHtml = (url) => e(new URL(url).host).replace('.', '.<wbr>');
+// The hostname shown under the name, broken only at dots. The domain is one
+// inline block, so a narrow column wraps as "read." / "example.dev"; it breaks
+// at its own dots only when it is wider than the column by itself. With plain
+// text a long name split inside a word ("example.d" / "ev").
+function hostHtml(url) {
+  const [first, ...rest] = new URL(url).host.split('.').map(e);
+  if (!rest.length) return first;
+  return `${first}.<wbr><span class="desk-domain">${rest.join('.<wbr>')}</span>`;
+}
 
 // Sorted by what the user reads, not by project: a project with several apps
 // had them in its own order, so the grid was not alphabetical. The project
