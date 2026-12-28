@@ -42,6 +42,10 @@ function displayName(name) {
   return first.toUpperCase() + rest.join('');
 }
 
+// The hostname shown under the name. One <wbr>, after the subdomain, so a
+// narrow column wraps as "read." / "example.dev" and not before the last label.
+const hostHtml = (url) => e(new URL(url).host).replace('.', '.<wbr>');
+
 // Sorted by what the user reads, not by project: a project with several apps
 // had them in its own order, so the grid was not alphabetical. The project
 // only breaks a tie, so the order is stable.
@@ -56,6 +60,7 @@ export function renderDesktop(entries, apps) {
       <li><a class="desk-app" href="${e(a.url)}" target="_blank" rel="noopener" data-app="${e(a.id)}" title="${e(`${who} · ${new URL(a.url).host}`)}">
         <span class="desk-icon">${iconHtml(a.name, a.icon)}</span>
         <span class="desk-name">${e(displayName(a.name))}</span>
+        <span class="desk-host">${hostHtml(a.url)}</span>
       </a></li>`;
   }).join('');
   return `

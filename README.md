@@ -13,7 +13,7 @@ with no commit and no deploy.
 
 ## What you get
 
-- **Desktop**: an icon for each project's live app.
+- **Desktop**: an icon for each project's live app, with its hostname under the name.
 - **Overview**: what needs you, across every project.
 - **Activity and Builds**: commits, lines changed and build times per project,
   plus GitHub Actions usage per account.
