@@ -154,3 +154,17 @@ test('Desktop: icons sorted by displayed name, names start with a capital letter
   assert.ok(html.includes('data-app="media/photos"'), 'the id keeps the name as written');
   assert.ok(html.includes('<span class="desk-letter" data-c="'), 'tiles keep their letter');
 });
+
+test('Desktop: every icon shows its app\'s hostname under the name (#82)', async () => {
+  const { renderDesktop } = await import('../scripts/lib/desktop-render.mjs');
+  const apps = withApps('self', null, [
+    { name: '13ft', url: 'https://read.example.dev/some/path?q=1' },
+    { name: 'Local', url: 'https://box.example.dev:8443/' },
+  ]);
+  const html = renderDesktop([ok(apps), ok(status('boreal', 'https://boreal.example'))], null);
+  const hosts = [...html.matchAll(/<span class="desk-host">(.*?)<\/span>\s*<\/a>/g)].map((m) => m[1]);
+  assert.equal(hosts.length, 3, 'one hostname per icon');
+  // <wbr> lets a narrow column break after the subdomain.
+  assert.deepEqual(hosts.map((h) => h.replace(/<[^>]+>/g, '')), ['read.example.dev', 'boreal.example', 'box.example.dev:8443']);
+  assert.equal(hosts[0], 'read.<wbr><span class="desk-domain">example.<wbr>dev</span>');
+});

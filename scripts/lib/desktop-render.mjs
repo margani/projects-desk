@@ -42,6 +42,16 @@ function displayName(name) {
   return first.toUpperCase() + rest.join('');
 }
 
+// The hostname shown under the name, broken only at dots. The domain is one
+// inline block, so a narrow column wraps as "read." / "example.dev"; it breaks
+// at its own dots only when it is wider than the column by itself. With plain
+// text a long name split inside a word ("example.d" / "ev").
+function hostHtml(url) {
+  const [first, ...rest] = new URL(url).host.split('.').map(e);
+  if (!rest.length) return first;
+  return `${first}.<wbr><span class="desk-domain">${rest.join('.<wbr>')}</span>`;
+}
+
 // Sorted by what the user reads, not by project: a project with several apps
 // had them in its own order, so the grid was not alphabetical. The project
 // only breaks a tie, so the order is stable.
@@ -56,6 +66,7 @@ export function renderDesktop(entries, apps) {
       <li><a class="desk-app" href="${e(a.url)}" target="_blank" rel="noopener" data-app="${e(a.id)}" title="${e(`${who} · ${new URL(a.url).host}`)}">
         <span class="desk-icon">${iconHtml(a.name, a.icon)}</span>
         <span class="desk-name">${e(displayName(a.name))}</span>
+        <span class="desk-host">${hostHtml(a.url)}</span>
       </a></li>`;
   }).join('');
   return `
