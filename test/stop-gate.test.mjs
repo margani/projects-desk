@@ -12,8 +12,8 @@ const temp = () => mkdtempSync(join(tmpdir(), 'stop-gate-'));
 
 function checkout(dir, remote) {
   mkdirSync(dir, { recursive: true });
-  execFileSync('git', ['init', '-q', dir], { windowsHide: true });
-  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', remote], { windowsHide: true });
+  execFileSync('git', ['init', '-q', dir]);
+  execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', remote]);
   return dir;
 }
 
@@ -194,7 +194,7 @@ test('a folder holding many checkouts is not a project', async () => {
 
 const SCRIPT = fileURLToPath(new URL('../scripts/stop-gate.mjs', import.meta.url));
 const cli = (input, env = {}) => spawnSync(process.execPath, [SCRIPT], {
-  input, encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true,
+  input, encoding: 'utf8', env: { ...process.env, ...env },
 });
 
 test('the command prints nothing for an ordinary reply', () => {
@@ -209,7 +209,7 @@ test('the command fails open on input it cannot read', () => {
   assert.match(JSON.parse(r.stdout).systemMessage, /not checked/);
 });
 
-test('the command blocks with a real gh process', { skip: process.platform === 'win32' && 'needs a shell script as gh' }, () => {
+test('the command blocks with a real gh process', () => {
   const base = temp();
   const project = checkout(join(base, 'app'), 'https://github.com/demo/app');
   const gh = join(base, 'gh');

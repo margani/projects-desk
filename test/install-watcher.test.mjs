@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const realScripts = new URL('../scripts', import.meta.url).pathname;
-const skip = process.platform === 'win32' ? 'bash script, Linux only' : false;
 
 function run(args) {
   const home = mkdtempSync(join(tmpdir(), 'iw-'));
@@ -33,7 +32,7 @@ function run(args) {
   return { r, unit, calls };
 }
 
-test('install-watcher: --only-users installs just the users timer, and needs no gh', { skip }, () => {
+test('install-watcher: --only-users installs just the users timer, and needs no gh', () => {
   const { r, unit, calls } = run(['--only-users']);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(unit('projects-dashboard-users.timer') && unit('projects-dashboard-users.service'));
@@ -41,7 +40,7 @@ test('install-watcher: --only-users installs just the users timer, and needs no 
   assert.match(calls, /systemctl --user enable --now projects-dashboard-users.timer/);
 });
 
-test('install-watcher: --skip-users leaves the users timer out and removes it', { skip }, () => {
+test('install-watcher: --skip-users leaves the users timer out and removes it', () => {
   const { r, unit, calls } = run(['--skip-users']);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(unit('projects-dashboard-usage.timer') && unit('projects-dashboard-activity.timer'));
@@ -50,7 +49,7 @@ test('install-watcher: --skip-users leaves the users timer out and removes it', 
   assert.doesNotMatch(calls, /enable --now projects-dashboard-users.timer/);
 });
 
-test('install-watcher: --only-users cannot be mixed with other options, and unknown ones are refused', { skip }, () => {
+test('install-watcher: --only-users cannot be mixed with other options, and unknown ones are refused', () => {
   assert.equal(run(['--only-users', '--skip-users']).r.status, 2);
   assert.equal(run(['--bogus']).r.status, 2);
 });

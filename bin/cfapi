@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
-# bin/cfapi.mjs does the work, so that Windows, macOS and Linux share one copy.
+# bin/cfapi.mjs does the work. This is the name the scripts and PATH use.
 exec node "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/cfapi.mjs" "$@"

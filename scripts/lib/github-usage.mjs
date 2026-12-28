@@ -116,7 +116,7 @@ export async function mapLimit(items, limit, fn) {
 }
 
 async function gh(args) {
-  const { stdout } = await withRetry(() => run('gh', ['api', ...args], { timeout: 30_000, windowsHide: true }));
+  const { stdout } = await withRetry(() => run('gh', ['api', ...args], { timeout: 30_000 }));
   return JSON.parse(stdout);
 }
 

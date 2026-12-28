@@ -1,6 +1,6 @@
-// The deploy, in Node so it also runs from PowerShell: deploys the Worker and
-// the app files in dist/, then fails if any custom domain answers without an
-// Access login. Workers Builds reaches it through scripts/deploy.sh.
+// The deploy: deploys the Worker and the app files in dist/, then fails if any
+// custom domain answers without an Access login. Workers Builds reaches it
+// through scripts/deploy.sh.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -43,7 +43,7 @@ export async function checkHosts(hosts, { fetch: request = fetch, sleep = sleepM
   return true;
 }
 
-const runNode = (root) => (args) => spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', windowsHide: true }).status;
+const runNode = (root) => (args) => spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' }).status;
 
 /** Returns the exit code. `node` runs one Node command, and is replaced in tests. */
 export async function deploy({ root, env = process.env, node = runNode(root), hosts = customDomains, checks = {}, error = console.error }) {
@@ -59,7 +59,6 @@ export async function deploy({ root, env = process.env, node = runNode(root), ho
     return 1;
   }
   if (node(['scripts/write-wrangler.mjs']) !== 0) return 1;
-  // wrangler's own entry point, because Node will not run npx.cmd without a shell.
   if (node(['node_modules/wrangler/bin/wrangler.js', 'deploy']) !== 0) return 1;
   return await checkHosts(await hosts(), checks) ? 0 : 1;
 }

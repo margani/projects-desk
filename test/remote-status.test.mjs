@@ -93,7 +93,7 @@ test('remote status: machines are asked in parallel, so two that are off cost on
 
 // macOS runs an ssh command in zsh, where a glob that matches nothing is an
 // error: every sync reported a Mac with no status file yet as failed (#56).
-test('the remote command works in sh and zsh, with and without status files', { skip: process.platform === 'win32' && 'needs a POSIX shell' }, async (t) => {
+test('the remote command works in sh and zsh, with and without status files', async (t) => {
   const { execFileSync, spawnSync } = await import('node:child_process');
   const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

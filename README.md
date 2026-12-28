@@ -21,9 +21,9 @@ with no commit and no deploy.
   remotes, D1 and R2.
 - **A page per project**, with its owner tasks, issues and next steps.
 - **An installable app** (PWA) that also works on a phone.
-- **Claude Code sessions on demand** (optional; from a Linux desk, on it or on
-  Linux and macOS machines over ssh): open and close one
-  tmux session per project, reachable from your phone over Remote Control.
+- **Claude Code sessions on demand** (optional; on this computer, or on Linux and
+  macOS machines over ssh): open and close one tmux session per project, reachable
+  from your phone over Remote Control.
 
 There is no framework. The only dependency is `wrangler`.
 
@@ -42,13 +42,13 @@ Every tab, with demo data and with the optional Claude tab turned on.
 
 ## What you need
 
-- A computer running Windows, macOS or Linux. The watcher and timers run there.
-  On Windows it needs PowerShell only: no WSL and no bash.
+- A Linux computer with systemd. The watcher and timers run there. The dashboard
+  itself is a web page, and opens in any browser.
 - Node.js 22 or newer, `git`, and `gh` (logged in).
 - A Cloudflare account with a domain on it. The Worker, D1 and Access all run on
   Cloudflare.
 - Claude Code, for the sessions that write the status files.
-- Optional, Linux only: [agy](#sessions-with-agy), if you want `rc.sh` to open
+- Optional: [agy](#sessions-with-agy), if you want `rc.sh` to open
   sessions with Google's Antigravity CLI as well.
 
 The page lists private issue titles, so it must not be public. The setup puts it
@@ -108,9 +108,6 @@ npm install
 npm test
 npm run dev   # http://localhost:8787, an empty dashboard from local files
 ```
-
-In PowerShell on Windows, write `npm.cmd` instead of `npm`. Plain `npm` starts a
-`.ps1` script, and Windows blocks those by default.
 
 Then follow [docs/SETUP.md](docs/SETUP.md) to create the database, protect the
 domain, deploy and install the watcher. It starts with a prompt you can give

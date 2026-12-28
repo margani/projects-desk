@@ -47,7 +47,7 @@ test('the Workers Builds commands exist, and the deploy refuses any branch but m
   assert.match(r.stderr, /Refusing to deploy branch 'some-feature'/);
 });
 
-test('Workers Builds still deploys through scripts/deploy.sh, with the same refusal', { skip: process.platform === 'win32' && 'bash script' }, () => {
+test('Workers Builds still deploys through scripts/deploy.sh, with the same refusal', () => {
   const env = { ...process.env, WORKERS_CI_BRANCH: 'some-feature' };
   const r = spawnSync('bash', [path.join(root, 'scripts/deploy.sh')], { env, encoding: 'utf8' });
   assert.equal(r.status, 1);
