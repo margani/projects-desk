@@ -184,6 +184,33 @@ test('status publish: an outage gives one notice, after 15 failed passes, and a 
   assert.equal(notices().length, 2, 'a new long outage gets its own notice');
 });
 
+// A failed sync prints no INVALID lines. If it emptied the list, every file that
+// is still broken would be announced again after the recovery (#74).
+test('status publish: a failed sync remembers which broken files were already announced', linuxOnly, () => {
+  const dir = publishFixture(-60);
+  const log = join(dir, 'notices');
+  const offline = join(dir, 'offline');
+  const bin = stubBin(dir, {
+    node: `test -e "${offline}" && exit 1; echo 'INVALID broken abc123: not JSON'`,
+    'notify-send': `echo "$*" >> "${log}"`,
+  });
+  const pass = (expected) => {
+    const r = spawnSync('bash', [join(root, 'scripts/publish-status.sh')], {
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, STATUS_REPO: dir, DEBOUNCE_SECONDS: '1', XDG_STATE_HOME: join(dir, 'state') },
+      encoding: 'utf8', timeout: 8000,
+    });
+    assert.equal(r.status, expected, r.stdout + r.stderr);
+  };
+  pass(0);
+  writeFileSync(offline, '');
+  pass(1);
+  rmSync(offline);
+  pass(0);
+  const notices = readFileSync(log, 'utf8').trim().split('\n');
+  assert.equal(notices.length, 1, notices.join('\n'));
+  assert.match(notices[0], /broken/);
+});
+
 function rcFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'rc-names-'));
   const work = join(dir, 'work');
