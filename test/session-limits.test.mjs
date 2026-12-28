@@ -11,6 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// `npm run ci` itself takes the heavy-job lock through the shims. Inherited, the
+// marker makes heavy.sh skip the lock, and four tests here failed (#83).
+delete process.env.HEAVY_LOCK_HELD;
+
 const SCRIPTS = fileURLToPath(new URL('../scripts/', import.meta.url));
 const unixOnly = { skip: process.platform === 'win32' && 'needs bash and symlinks' };
 // macOS has no flock: heavy.sh then runs the job unlocked, with a notice, so the
