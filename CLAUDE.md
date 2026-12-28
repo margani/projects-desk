@@ -17,7 +17,6 @@ npm run deploy    # build + scripts/deploy.mjs
 node scripts/sync-status.mjs   # copy status/*.json into D1 now
 node scripts/usage-sync.mjs    # collect usage into D1 now
 node scripts/users-sync.mjs    # read user numbers into D1 now (--dry: print only)
-node scripts/watch.mjs --status   # the Windows/macOS runner: also --background, --once, --stop
 ```
 
 ## Layout
@@ -56,13 +55,9 @@ node scripts/watch.mjs --status   # the Windows/macOS runner: also --background,
 - `scripts/sync-status.mjs`, `usage-sync.mjs`, `users-sync.mjs`,
   `activity-all.mjs`: collectors run by the timers in `scripts/systemd/`.
   Each failed source keeps its last good numbers and shows a problem.
-- `scripts/watch.mjs` and `scripts/lib/runner.mjs`: the computer side on Windows
-  and macOS, one Node process doing what the systemd units do on Linux
-  (`JOBS`, polling `status/` every 5 s). `scripts/install-autostart.mjs` and
-  `scripts/lib/autostart.mjs` start it at login. Linux keeps systemd.
 - `bin/cfapi.mjs`: Cloudflare API helper with the saved tokens, never prints one.
-  `bin/cfapi` is a thin bash wrapper; `scripts/lib/repo-bin.mjs` `launch()` calls
-  Node directly on Windows.
+  `bin/cfapi` is a thin bash wrapper; importing `scripts/lib/repo-bin.mjs` puts it
+  on PATH.
 - `scripts/lib/claude-usage.mjs`, `claude-advice.mjs`: the optional Claude tab.
   The endpoint is undocumented, so every field is optional and a changed shape
   becomes a `problem`.
@@ -80,8 +75,10 @@ node scripts/watch.mjs --status   # the Windows/macOS runner: also --background,
 - `scripts/deploy.mjs` and `scripts/lib/deploy.mjs`: deploys, then fails if a
   custom domain answers without an Access login. `scripts/deploy.sh` only calls
   it, for Workers Builds.
-- `.github/workflows/checks.yml` runs on Ubuntu, Windows and macOS. There is no
-  other proof for the two that are not Linux, so keep all three.
+- `.github/workflows/checks.yml` runs on Ubuntu only. The product is the web page,
+  and its computer side runs on Linux with systemd (owner decision 2026-12-28,
+  #85). A Mac is only read and driven over ssh (storage, remote status, `rc.sh`),
+  and nothing tests that on macOS.
 
 ## Rules
 
@@ -102,11 +99,6 @@ node scripts/watch.mjs --status   # the Windows/macOS runner: also --background,
   previous version readable (`OLDEST_RENDERED_VERSION`, `FIELDS_BY_VERSION`),
   because projects migrate one session at a time. A change that keeps every
   existing file valid is not a bump.
-- The computer side has two publish paths, `scripts/publish-status.sh` (Linux)
-  and `publishOutcome` in `scripts/lib/runner.mjs` (Windows, macOS). A change to
-  when one notifies goes in both.
-- Every `execFile` and `spawn` under `scripts/` passes `windowsHide: true`, or
-  each run flashes a console window on Windows. A test covers this.
 - Tests use their own fixtures and never read the real `status/` or the private
   config files. A new test must fail on the old code first.
 - The systemd units keep the name `projects-dashboard-*`, and `usage` and `status`
@@ -129,9 +121,6 @@ npx wrangler dev --local --persist-to /tmp/desk-d1
 
 ## Lessons
 
-- On Windows, `npm` in PowerShell resolves to `npm.ps1`, which the default
-  execution policy blocks. Docs say `npm.cmd` and `npx.cmd`, and setup uses no
-  `.ps1` of its own. A test covers the PowerShell blocks in `docs/SETUP.md`.
 - Anything run by a timer notifies once per outage, not once per failure. A
   notice per retry put dozens on the desktop during one DNS outage.
 - `df` hangs on a stuck rclone FUSE mount, so the storage collector skips
@@ -152,4 +141,6 @@ npx wrangler dev --local --persist-to /tmp/desk-d1
 - macOS is not Linux over ssh: bash is 3.2 (`source <(...)` reads nothing),
   sed has no `\x1b` or `\|`, df has no `-B1`, and an ssh command runs in zsh,
   where an unmatched glob is an error. The Linux-only `rc.sh` tests hid all of
-  it (#53, #55, #56). Tests of what runs on another machine run on macOS too.
+  it (#53, #55, #56). CI no longer runs on macOS (#85), so try a change to
+  `rc.sh`, `rc-session.sh`, the storage `ssh` source or `remote-status.mjs` on a
+  real Mac.

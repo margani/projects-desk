@@ -18,7 +18,7 @@ export function repoSlug(url) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-const gh = async (args) => (await run('gh', args, { encoding: 'utf8', windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
+const gh = async (args) => (await run('gh', args, { encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
 /** Counts and the owner's open issues for one repo; throws when GitHub cannot answer. */
 export async function readRepo(slug, { ghImpl = gh } = {}) {

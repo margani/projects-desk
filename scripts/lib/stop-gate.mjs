@@ -34,7 +34,7 @@ export function isClosing(message) {
 }
 
 const run = (file, args) => new Promise((resolve, reject) => {
-  execFile(file, args, { timeout: 15_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+  execFile(file, args, { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (error) reject(new Error(String(stderr || error.message).trim().split('\n')[0]));
     else resolve(stdout);
   });

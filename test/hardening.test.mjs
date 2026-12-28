@@ -14,8 +14,6 @@ import { probeApp, collectApps, iconFromHtml, PROBE_CONCURRENCY, settleLimited }
 const root = fileURLToPath(new URL('..', import.meta.url));
 // These run the systemd and tmux scripts, which only exist for Linux.
 const linuxOnly = { skip: process.platform !== 'linux' && 'Linux-only script' };
-// rc.sh and rc-session.sh also run on macOS (#53); only Windows has no bash.
-const unixOnly = { skip: process.platform === 'win32' && 'rc.sh needs bash' };
 
 test('the Desktop never shows another site inside the dashboard (windows removed 2026-10-31)', () => {
   const js = readFileSync(join(root, 'src/client.js'), 'utf8');
@@ -205,14 +203,14 @@ if openable "$1"; then echo yes; else echo no; fi`;
   }).stdout.trim() || 'rc.sh did not load';
 }
 
-test('rc.sh: only plain folder names can be opened', unixOnly, () => {
+test('rc.sh: only plain folder names can be opened', () => {
   const fx = rcFixture();
   assert.equal(openable('plain-name', fx), 'yes');
   assert.equal(openable("odd'name", fx), 'no', 'a quote would break out of the window command');
   assert.equal(openable('--some-option', fx), 'no', 'a leading dash would become a claude option');
 });
 
-test('rc-session.sh: the name is bound to --remote-control and a dash name is refused', unixOnly, () => {
+test('rc-session.sh: the name is bound to --remote-control and a dash name is refused', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rc-session-'));
   const run = (name) => spawnSync('bash', [join(root, 'scripts/rc-session.sh'), name, '--permission-mode', 'auto'], {
     cwd: dir, env: { ...process.env, RC_DRY_RUN: '1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8',

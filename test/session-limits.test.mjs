@@ -16,14 +16,13 @@ import { fileURLToPath } from 'node:url';
 delete process.env.HEAVY_LOCK_HELD;
 
 const SCRIPTS = fileURLToPath(new URL('../scripts/', import.meta.url));
-const unixOnly = { skip: process.platform === 'win32' && 'needs bash and symlinks' };
 // macOS has no flock: heavy.sh then runs the job unlocked, with a notice, so the
 // tests that need a real lock cannot run there.
-const hasFlock = spawnSync('sh', ['-c', 'command -v flock'], { windowsHide: true }).status === 0;
-const needsFlock = { skip: (process.platform === 'win32' && 'needs bash') || (!hasFlock && 'needs flock') };
+const hasFlock = spawnSync('sh', ['-c', 'command -v flock']).status === 0;
+const needsFlock = { skip: !hasFlock && 'needs flock' };
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'limits-test-')));
 const exe = (path, body) => { writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); };
-const sh = (script, env = {}) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true });
+const sh = (script, env = {}) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, ...env } });
 const wait = (child) => new Promise((resolve) => { let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; }); child.on('close', (code) => resolve({ code, out })); });
 // A killed process nobody reaps (a build container with no init) stays a zombie,
 // and kill(pid, 0) still succeeds for it: read its state from /proc instead.
@@ -33,7 +32,7 @@ const running = (pid) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('rc-session.sh: runs claude in its own capped scope under the shared slice, and RC_SCOPE=0 turns it off (#78)', unixOnly, async () => {
+test('rc-session.sh: runs claude in its own capped scope under the shared slice, and RC_SCOPE=0 turns it off (#78)', async () => {
   const dir = tmp();
   mkdirSync(join(dir, 'bin'));
   exe(join(dir, 'bin', 'systemd-run'), 'echo stub');
@@ -55,7 +54,7 @@ test('rc-session.sh: runs claude in its own capped scope under the shared slice,
   } finally { server.close(); }
 });
 
-test('rc-session.sh: no user bus means a plain run, as before (#78)', unixOnly, () => {
+test('rc-session.sh: no user bus means a plain run, as before (#78)', () => {
   const dir = tmp();
   const r = sh(`cd "${dir}" && RC_DRY_RUN=1 bash "${SCRIPTS}rc-session.sh" demo`, { XDG_RUNTIME_DIR: join(dir, 'none'), CLAUDE_CONFIG_DIR: dir });
   assert.match(r.stdout, /^claude /);
@@ -65,7 +64,7 @@ test('heavy.sh: two jobs take turns, never overlapping (#78)', needsFlock, async
   const dir = tmp();
   const log = join(dir, 'log');
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
-  const job = (n) => spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', `echo start${n} >> "${log}"; sleep 1; echo end${n} >> "${log}"`], { env, windowsHide: true });
+  const job = (n) => spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', `echo start${n} >> "${log}"; sleep 1; echo end${n} >> "${log}"`], { env });
   const a = job(1);
   const first = wait(a);
   await sleep(300);
@@ -80,22 +79,22 @@ test('heavy.sh: gives up after the timeout without running the command, says who
   const dir = tmp();
   const marker = join(dir, 'ran');
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
-  const holder = spawn('bash', [`${SCRIPTS}heavy.sh`, '--name', 'android build', '--', 'sleep', '3'], { env, windowsHide: true });
+  const holder = spawn('bash', [`${SCRIPTS}heavy.sh`, '--name', 'android build', '--', 'sleep', '3'], { env });
   const held = wait(holder);
   await sleep(300);
-  const waiter = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--timeout', '1', '--', 'touch', marker], { env, encoding: 'utf8', windowsHide: true });
+  const waiter = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--timeout', '1', '--', 'touch', marker], { env, encoding: 'utf8' });
   assert.equal(waiter.status, 75);
   assert.match(waiter.stderr, /gave up after 1s; the lock is still held by android build/);
   assert.equal(existsSync(marker), false);
   await held;
-  const code = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', 'exit 7'], { env, windowsHide: true });
+  const code = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', 'exit 7'], { env });
   assert.equal(code.status, 7);
 });
 
-test('heavy.sh: a heavy job started inside a heavy job does not wait for itself (#78)', unixOnly, () => {
+test('heavy.sh: a heavy job started inside a heavy job does not wait for itself (#78)', () => {
   const dir = tmp();
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
-  const r = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', `${SCRIPTS}heavy.sh`, '--timeout', '2', '--', 'echo', 'inner ran'], { env, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', `${SCRIPTS}heavy.sh`, '--timeout', '2', '--', 'echo', 'inner ran'], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /inner ran/);
 });
@@ -121,25 +120,25 @@ test('shims: with the lock held elsewhere a build waits, and past the timeout it
   mkdirSync(join(dir, 'real'));
   exe(join(dir, 'real', 'npm'), `touch "${join(dir, 'ran')}"`);
   const env = { ...process.env, PATH: `${SCRIPTS}shims:${join(dir, 'real')}:${process.env.PATH}`, RC_HEAVY_LOCK: join(dir, 'lock'), RC_HEAVY_TIMEOUT: '1' };
-  const holder = spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'sleep', '3'], { env, windowsHide: true });
+  const holder = spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'sleep', '3'], { env });
   const held = wait(holder);
   await sleep(300);
-  const r = spawnSync('bash', ['-c', 'npm run build'], { env, encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('bash', ['-c', 'npm run build'], { env, encoding: 'utf8' });
   assert.equal(r.status, 75, r.stderr);
   assert.equal(existsSync(join(dir, 'ran')), false);
   await held;
 });
 
-test('heavy.sh: stdin reaches the job (#78)', unixOnly, () => {
+test('heavy.sh: stdin reaches the job (#78)', () => {
   const dir = tmp();
-  const r = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'cat'], { env: { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') }, input: 'piped\n', encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('bash', [`${SCRIPTS}heavy.sh`, '--', 'cat'], { env: { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') }, input: 'piped\n', encoding: 'utf8' });
   assert.equal(r.stdout, 'piped\n');
 });
 
 test('heavy.sh: killing the wrapper with SIGKILL kills the job, so the lock is never free while it runs (#78)', needsFlock, async () => {
   const dir = tmp();
   const env = { ...process.env, RC_HEAVY_LOCK: join(dir, 'lock') };
-  const a = spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', `echo $$ > "${dir}/pid"; sleep 30`], { env, windowsHide: true });
+  const a = spawn('bash', [`${SCRIPTS}heavy.sh`, '--', 'bash', '-c', `echo $$ > "${dir}/pid"; sleep 30`], { env });
   await sleep(500);
   a.kill('SIGKILL');
   await sleep(500);
@@ -153,7 +152,7 @@ test('shims: a second route to the shim folder does not make it loop, and watche
   exe(join(dir, 'real', 'npm'), 'echo "real npm $* held=${HEAVY_LOCK_HELD:-no}"');
   const twin = join(SCRIPTS, 'shims', '..', 'shims');
   const env = { PATH: `${SCRIPTS}shims:${twin}:${join(dir, 'real')}:${process.env.PATH}`, RC_HEAVY_LOCK: join(dir, 'lock') };
-  const run = (cmd) => spawnSync('bash', ['-c', cmd], { env, encoding: 'utf8', timeout: 5000, windowsHide: true });
+  const run = (cmd) => spawnSync('bash', ['-c', cmd], { env, encoding: 'utf8', timeout: 5000 });
   assert.equal(run('npm --version').stdout.trim(), 'real npm --version held=no');
   assert.match(run("npm run test:watch").stdout.trim(), /held=no$/);
   assert.match(run("npm --prefix some/dir run build").stdout.trim(), /held=1$/);
@@ -161,17 +160,17 @@ test('shims: a second route to the shim folder does not make it loop, and watche
 });
 
 test('a session scope kills a memory hog alone and leaves a neighbour in the same slice running (#78)', { skip: process.platform !== 'linux' && 'needs systemd' }, async (t) => {
-  const probe = spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '-p', 'MemoryMax=64M', '--', 'true'], { encoding: 'utf8', windowsHide: true });
+  const probe = spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '-p', 'MemoryMax=64M', '--', 'true'], { encoding: 'utf8' });
   if (probe.status !== 0) return t.skip('no user systemd with memory delegation here');
   const dir = tmp();
   const tag = `t${process.pid}`;
-  const scope = (name, mem, cmd) => spawn('systemd-run', ['--user', '--scope', '--quiet', '--collect', `-u`, `claude-session-${tag}-${name}`, '-p', `MemoryMax=${mem}`, '-p', 'MemorySwapMax=0', '--', ...cmd], { windowsHide: true });
+  const scope = (name, mem, cmd) => spawn('systemd-run', ['--user', '--scope', '--quiet', '--collect', `-u`, `claude-session-${tag}-${name}`, '-p', `MemoryMax=${mem}`, '-p', 'MemorySwapMax=0', '--', ...cmd]);
   const neighbour = scope('ok', '64M', ['sleep', '6']);
   await sleep(500);
   const hog = scope('hog', '64M', ['python3', '-I', '-c', 'b=[]\nfor i in range(40): b.append(bytearray(b"x")*(10*1024*1024))\nprint("survived")']);
   const killed = await wait(hog);
   assert.notEqual(killed.code, 0);
   assert.doesNotMatch(killed.out, /survived/);
-  assert.equal(spawnSync('systemctl', ['--user', 'is-active', `claude-session-${tag}-ok.scope`], { encoding: 'utf8', windowsHide: true }).stdout.trim(), 'active');
+  assert.equal(spawnSync('systemctl', ['--user', 'is-active', `claude-session-${tag}-ok.scope`], { encoding: 'utf8' }).stdout.trim(), 'active');
   assert.equal((await wait(neighbour)).code, 0);
 });

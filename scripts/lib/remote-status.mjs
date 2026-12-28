@@ -12,7 +12,7 @@ const DIR = /^[A-Za-z0-9._/-]+$/;
 /** Runs a program and resolves {code, stdout}; never rejects, so one machine cannot stop the others. */
 export function runProgram(cmd, args) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 30_000 }, (err, stdout, stderr) => {
+    execFile(cmd, args, { maxBuffer: 16 * 1024 * 1024, timeout: 30_000 }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout), stderr: String(stderr) });
     });
   });

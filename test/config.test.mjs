@@ -126,7 +126,7 @@ test('cfapi: the exit codes are the same from a real process', () => {
   assert.match(none.stderr, /no read token/);
 });
 
-test('cfapi: the bash command still works for anything that calls bin/cfapi', { skip: process.platform === 'win32' && 'bash script' }, () => {
+test('cfapi: the bash command still works for anything that calls bin/cfapi', () => {
   assert.equal(spawnSync(path.join(root, 'bin/cfapi'), [], { encoding: 'utf8' }).status, 2);
 });
 
@@ -164,7 +164,7 @@ test('cfapi --save: stores the token privately and never prints it', async () =>
   assert.equal(saveToken('edit', '  secret-value\r\n', io), 0);
   const file = path.join(dir, 'cloudflare/edit.token');
   assert.equal(await readFile(file, 'utf8'), 'secret-value\n');
-  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
   assert.ok(!out.includes('secret-value'));
   assert.equal(saveToken('edit', 'two words', io), 1, 'a pasted sentence is not a token');
   assert.equal(saveToken('other', 'value', io), 2);

@@ -11,10 +11,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RC = fileURLToPath(new URL('../scripts/rc.sh', import.meta.url));
-// rc.sh needs bash and tmux, so there is no Windows version. macOS runs these
-// too: its bash 3.2 and BSD tools differ, and Linux-only tests let `close`
-// refuse every idle session on a Mac (#53).
-const unixOnly = { skip: process.platform === 'win32' && 'rc.sh needs bash' };
+// rc.sh also runs on a Mac over ssh, whose bash 3.2 and BSD tools differ. CI is
+// Linux only (#85), so these do not prove a change there: `close` once refused
+// every idle session on a Mac while they passed (#53).
 const ESC = '\x1b';
 
 // Runs `snippet` with rc.sh's functions loaded (everything before the
@@ -81,7 +80,7 @@ ${snippet}`;
 
 const promptScreen = (line) => `some output\n${'─'.repeat(20)}\n${ESC}[39m❯ ${line}\n${'─'.repeat(20)}\n  ⏵⏵ auto mode on\n`;
 
-test('rc.sh: a dim placeholder or suggestion in the prompt is not a draft; typed text is', unixOnly, () => {
+test('rc.sh: a dim placeholder or suggestion in the prompt is not a draft; typed text is', () => {
   assert.equal(rc('draft demo', { screen: promptScreen(`${ESC}[2mTry "refactor <filepath>"${ESC}[0m`) }), '');
   assert.equal(rc('draft demo', { screen: promptScreen(`${ESC}[2m/wrap${ESC}[0m`) }), '');
   assert.equal(rc('draft demo', { screen: promptScreen('') }), '');
@@ -96,18 +95,18 @@ test('rc.sh: a dim placeholder or suggestion in the prompt is not a draft; typed
   assert.equal(rc('draft demo', { screen: nbsp('سلام') }), 'سلام');
 });
 
-test('rc.sh: a hub whose first Remote Control connection failed is recognised, so open can reconnect it', unixOnly, () => {
+test('rc.sh: a hub whose first Remote Control connection failed is recognised, so open can reconnect it', () => {
   const failed = `● Remote Control disconnected — Session creation failed — see debug log\n  — run /remote-control to reconnect\n`;
   assert.equal(rc('rc_disconnected demo && echo yes || echo no', { screen: failed }), 'yes');
   assert.equal(rc('rc_disconnected demo && echo yes || echo no', { screen: promptScreen('') }), 'no');
 });
 
-test('rc.sh: boot opens the hub and every RC_KEEP_OPEN project, and one failing does not stop the rest', unixOnly, () => {
+test('rc.sh: boot opens the hub and every RC_KEEP_OPEN project, and one failing does not stop the rest', () => {
   const out = rc('cmd_open() { echo "open $1"; [ "$1" != files ]; }; cmd_boot; echo "exit $?"', { env: { RC_KEEP_OPEN: 'nova files orion' } });
   assert.equal(out, 'open hub\nopen nova\nopen files\nopen orion\nexit 1');
 });
 
-test('rc.sh: only an idle session with an empty prompt may be closed', unixOnly, () => {
+test('rc.sh: only an idle session with an empty prompt may be closed', () => {
   const at = Date.now();
   const sessions = {
     101: { status: 'idle', statusUpdatedAt: at },
@@ -125,13 +124,13 @@ test('rc.sh: only an idle session with an empty prompt may be closed', unixOnly,
   assert.match(rc('working 999 demo', { screen: empty, sessions }), /status unknown/);
 });
 
-test('rc.sh: idle hours come from the last status change; the limit is 24 hours', unixOnly, () => {
+test('rc.sh: idle hours come from the last status change; the limit is 24 hours', () => {
   const sessions = { 201: { status: 'idle', statusUpdatedAt: Date.now() - 73 * 3600 * 1000 } };
   assert.equal(rc('idle_hours 201', { sessions }), '73');
   assert.equal(rc('echo "$IDLE_HOURS"'), '24', 'the default');
 });
 
-test('rc.sh: nothing is kept open by default, and RC_KEEP_OPEN names whole projects', unixOnly, () => {
+test('rc.sh: nothing is kept open by default, and RC_KEEP_OPEN names whole projects', () => {
   assert.equal(rc('echo "[$KEEP_OPEN]"'), '[]');
   const env = { RC_KEEP_OPEN: 'orion notes' };
   assert.equal(rc('keep_open orion && echo keep || echo close', { env }), 'keep');
@@ -139,7 +138,7 @@ test('rc.sh: nothing is kept open by default, and RC_KEEP_OPEN names whole proje
   assert.equal(rc('keep_open ori && echo keep || echo close', { env }), 'close', 'whole names only');
 });
 
-test('rc.sh: a project has a status file or earlier conversations; open also takes a new repo', unixOnly, () => {
+test('rc.sh: a project has a status file or earlier conversations; open also takes a new repo', () => {
   const folders = {
     withstatus: ['status'],
     talked: ['conversation'], // an empty folder, but worked on
@@ -165,7 +164,7 @@ test('rc.sh: a project has a status file or earlier conversations; open also tak
 // Resumed sessions with long histories re-read hundreds of thousands of
 // cached tokens on every turn, so a project now opens a fresh conversation;
 // its CLAUDE.md, memory and status file give it context.
-test('rc-session.sh: starts a new conversation unless RC_RESUME=1 asks to resume the last one', unixOnly, () => {
+test('rc-session.sh: starts a new conversation unless RC_RESUME=1 asks to resume the last one', () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rc-fresh-')));
   const work = join(dir, 'work');
   mkdirSync(work);
@@ -186,7 +185,7 @@ test('rc-session.sh: starts a new conversation unless RC_RESUME=1 asks to resume
 
 // The dangerous-rm confirmation is terminal-only, so a phone session just
 // showed "waiting". Claude Code reads this only from its launch environment.
-test('rc-session.sh: claude starts with the dangerous-rm dialog off, and no bypass variable', unixOnly, () => {
+test('rc-session.sh: claude starts with the dangerous-rm dialog off, and no bypass variable', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rc-env-'));
   writeFileSync(join(dir, 'claude'), '#!/bin/sh\nenv\n');
   chmodSync(join(dir, 'claude'), 0o755);
@@ -197,7 +196,7 @@ test('rc-session.sh: claude starts with the dangerous-rm dialog off, and no bypa
   assert.deepEqual(set, ['CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT=1'], r.stderr);
 });
 
-test('rc.sh: open starts fresh; open --resume passes RC_RESUME=1 to the window', unixOnly, () => {
+test('rc.sh: open starts fresh; open --resume passes RC_RESUME=1 to the window', () => {
   const fresh = rc(`session_cmd demo ''`, {});
   assert.doesNotMatch(fresh, /RC_RESUME/);
   assert.match(fresh, /rc-session\.sh demo\\ on\\ claude --permission-mode/);
@@ -241,7 +240,7 @@ exit 0
 }
 const twoMachines = { machines: { 'hm-pc': { ssh: 'laptop', projects_dir: 'projects/personal' } } };
 
-test('rc.sh: close --on runs the same script on that machine over ssh, from its own checkout', unixOnly, () => {
+test('rc.sh: close --on runs the same script on that machine over ssh, from its own checkout', () => {
   const r = machines({ config: twoMachines, sshReply: { laptop: 'demo closed\n' }, args: ['close', '--on', 'hm-pc', 'demo'] });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.log, /^laptop .*RC_MACHINE=hm-pc PROJECTS_DIR="\$HOME"\/projects\/personal RC_STATUS_DIR="\$HOME"\/projects\/personal\/projects-dashboard\/status "\$d"\/scripts\/rc\.sh close demo\b/);
@@ -252,31 +251,31 @@ test('rc.sh: close --on runs the same script on that machine over ssh, from its 
   assert.doesNotMatch(r.log, /--on/);
 });
 
-test('rc.sh: open without --on stays on this machine, whatever the config says', unixOnly, () => {
+test('rc.sh: open without --on stays on this machine, whatever the config says', () => {
   const r = machines({ config: { ...twoMachines, project_machines: { nosuch: 'hm-pc' } }, sshReply: { laptop: 'closed\n' }, args: ['open', 'nosuch'] });
   assert.equal(r.log, '');
   assert.match(r.stderr, /no project folder 'nosuch'/);
 });
 
-test('rc.sh: a machine that is off gives a clear message and a nonzero exit, never a hang', unixOnly, () => {
+test('rc.sh: a machine that is off gives a clear message and a nonzero exit, never a hang', () => {
   const r = machines({ config: twoMachines, args: ['close', '--on', 'hm-pc', 'demo'] });
   assert.equal(r.status, 4);
   assert.match(r.stderr, /machine hm-pc \(laptop\) is unreachable/);
 });
 
-test('rc.sh: a session of the same project on another machine does not stop open here', unixOnly, () => {
+test('rc.sh: a session of the same project on another machine does not stop open here', () => {
   const r = machines({ config: twoMachines, sshReply: { laptop: 'open\n' }, args: ['open', 'nosuch'] });
   assert.equal(r.log, '');
   assert.doesNotMatch(r.stderr, /already open on/);
 });
 
-test('rc.sh: an unknown machine is refused', unixOnly, () => {
+test('rc.sh: an unknown machine is refused', () => {
   const r = machines({ config: twoMachines, args: ['list', '--on', 'nowhere'] });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /machine 'nowhere' is not in/);
 });
 
-test('rc.sh: list shows a machine column and one row for a machine that is off', unixOnly, () => {
+test('rc.sh: list shows a machine column and one row for a machine that is off', () => {
   const r = machines({ config: twoMachines, args: ['list'] });
   assert.match(r.stdout, /^MACHINE\s+AGENT\s+PROJECT\s+STATE/m);
   assert.match(r.stdout, /^claude\s+claude\s+demo\s+closed/m);
@@ -296,7 +295,7 @@ test('config: machines are checked, and a leftover project_machines is ignored',
   assert.match(checkDeskConfig({ ...base, machines: { x: { ssh: '-oProxyCommand=evil' } } }).join(), /plain ssh host alias/);
 });
 
-test('rc.sh: every session, the hub too, is named "<project> on <machine>"', unixOnly, () => {
+test('rc.sh: every session, the hub too, is named "<project> on <machine>"', () => {
   // session_cmd builds the window's command; the name it hands to rc-session.sh
   // is what Remote Control and ListAgents list, so it says which computer.
   const run = (machine, project) => rc(`session_cmd ${project} ''`, { env: { RC_MACHINE: machine } });
@@ -310,7 +309,7 @@ const AGY_PAGE = `Remote control on for this session.\n  Open\n  https://antigra
 // A PATH without any real agy, so "not installed" is what the script sees.
 const noAgyPath = 'PATH="$(dirname "$(command -v tmux)"):/usr/bin:/bin"';
 
-test('rc.sh: agy missing or signed out fails with a pointer to the README, and never installs or signs in', unixOnly, () => {
+test('rc.sh: agy missing or signed out fails with a pointer to the README, and never installs or signs in', () => {
   const missing = rc(`${noAgyPath}; ( agy_ready ) 2>&1; echo "exit $?"`);
   assert.match(missing, /agy is not installed.*README\.md, "Sessions with agy"/);
   assert.match(missing, /exit 1$/);
@@ -321,7 +320,7 @@ test('rc.sh: agy missing or signed out fails with a pointer to the README, and n
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('agy ')), ['agy models', 'agy models'], 'only the probe ran');
 });
 
-test('rc.sh: the agy model comes from desk.config.json, none is hard-coded', unixOnly, () => {
+test('rc.sh: the agy model comes from desk.config.json, none is hard-coded', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rc-agycfg-'));
   writeFileSync(join(dir, 'a.json'), JSON.stringify({ agy: { model: 'some-model-id' } }));
   writeFileSync(join(dir, 'b.json'), JSON.stringify({}));
@@ -332,20 +331,20 @@ test('rc.sh: the agy model comes from desk.config.json, none is hard-coded', uni
   assert.doesNotMatch(readFileSync(RC, 'utf8'), /claude-opus-4|gemini-3|claude-sonnet-4/);
 });
 
-test('rc.sh: the agy link and trust prompt are read from the window, its own tmux session', unixOnly, () => {
+test('rc.sh: the agy link and trust prompt are read from the window, its own tmux session', () => {
   assert.equal(rc('agy_link demo', { screen: AGY_PAGE }), 'https://antigravity.google.com/r/888e3f3f-4de2-4732-8f59-74bd1e53b690-v2');
   assert.equal(rc('agy_link demo', { screen: 'nothing yet' }), '');
   assert.equal(rc('agy_trust_prompt demo && echo yes', { screen: '> Yes, I trust this folder\n  No, exit\n' }), 'yes');
   assert.equal(rc('echo "$AGY_SESSION $SESSION"'), 'agy-rc claude-rc');
 });
 
-test('rc.sh: open takes --agent; agy cannot resume and an unknown agent is refused', unixOnly, () => {
+test('rc.sh: open takes --agent; agy cannot resume and an unknown agent is refused', () => {
   assert.equal(rc('cmd_open_agy() { echo "agy $1"; }; cmd_open --agent agy demo'), 'agy demo');
   assert.match(rc('( cmd_open --agent agy --resume demo ) 2>&1; true'), /--resume is for Claude Code only/);
   assert.match(rc('( cmd_open --agent gpt demo ) 2>&1; true'), /unknown agent 'gpt'/);
 });
 
-test('rc.sh: list shows an AGENT column and where/close see agy windows; idle-close never does', unixOnly, () => {
+test('rc.sh: list shows an AGENT column and where/close see agy windows; idle-close never does', () => {
   const out = rc('cmd_list', { windows: ['demo'], folders: { demo: ['status'] } });
   assert.match(out, /^MACHINE\s+AGENT\s+PROJECT\s+STATE/m);
   assert.match(out, /^claude\s+agy\s+demo\s+exited/m, 'the fake tmux has the window in agy-rc too, with no agy process');
@@ -362,7 +361,7 @@ test('rc.sh: list shows an AGENT column and where/close see agy windows; idle-cl
   assert.doesNotMatch(readFileSync(RC, 'utf8').match(/cmd_close_idle\(\) \{[\s\S]*?\n\}/)[0], /agy/);
 });
 
-test('rc.sh: a remote run keeps the agent name out of the project argument', unixOnly, () => {
+test('rc.sh: a remote run keeps the agent name out of the project argument', () => {
   const r = machines({ config: twoMachines, sshReply: { laptop: 'ok\n' }, args: ['open', '--agent', 'agy', 'demo', '--on', 'hm-pc'] });
   assert.equal(r.status, 0);
   assert.match(r.log, /open --agent agy demo/);
@@ -399,48 +398,48 @@ typed() { cat "$PROJECTS_DIR/typed" 2>/dev/null || echo nothing; }
 `;
 const agyOpen = (snippet) => rc(`${AGY_TMUX}\n${snippet}`, { folders: { demo: ['.git'] } });
 
-test('rc.sh: a new agy session is renamed to "<project> on <machine>", once', unixOnly, () => {
+test('rc.sh: a new agy session is renamed to "<project> on <machine>", once', () => {
   const out = agyOpen('cmd_open_agy demo 2>&1; cmd_open_agy demo 2>&1; typed');
   assert.match(out, /demo is open with agy: https:/);
   assert.match(out, /demo is already open with agy/);
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('/rename')), ['/rename demo on claude']);
 });
 
-test('rc.sh: an agy session held at the trust prompt is renamed by the next open, never before', unixOnly, () => {
+test('rc.sh: an agy session held at the trust prompt is renamed by the next open, never before', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/untrusted"; ( cmd_open_agy demo ) 2>&1; echo "exit $?"; typed; rm "$PROJECTS_DIR/untrusted"; cmd_open_agy demo 2>&1; typed');
   assert.match(out, /trust this folder.*run this open again[^\n]*\nexit 3\nnothing\n/);
   assert.match(out, /\/rename demo on claude$/);
 });
 
-test('rc.sh: an agy session that was already open is never typed into', unixOnly, () => {
+test('rc.sh: an agy session that was already open is never typed into', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/window"; cmd_open_agy demo 2>&1; typed');
   assert.match(out, /already open with agy.*\nnothing$/);
 });
 
 // The marker can outlive the fresh session: the prompt is answered, the
 // session is used for hours, and only then `open` runs again (#60).
-test('rc.sh: a late open never types into an agy session that was used meanwhile', unixOnly, () => {
+test('rc.sh: a late open never types into an agy session that was used meanwhile', () => {
   for (const used of ['> fix the bug', '> half a draft']) {
     const out = agyOpen(`: > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; echo '${used}' > "$PROJECTS_DIR/used"; cmd_open_agy demo 2>&1; typed`);
     assert.match(out, /already open with agy.*\nnothing$/, used);
   }
 });
 
-test('rc.sh: an unnamed agy window whose link scrolled away is still just open', unixOnly, () => {
+test('rc.sh: an unnamed agy window whose link scrolled away is still just open', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/nolink"; cmd_open_agy demo 2>&1; echo "exit $?"; typed; [ -e "$PROJECTS_DIR/unnamed" ] || echo cleared');
   assert.match(out, /already open with agy.*\nexit 0\nnothing\ncleared$/);
 });
 
 // Escape and C-u in one send-keys reach agy as a single Alt+Ctrl+U, so a draft
 // stayed and was submitted as a prompt with "/exit" on its end.
-test('rc.sh: closing agy sends Escape on its own before clearing the line', unixOnly, () => {
+test('rc.sh: closing agy sends Escape on its own before clearing the line', () => {
   const out = rc('tmux() { case "$1" in send-keys) shift 3; echo "$*" ;; list-windows) echo "@1 demo" ;; esac; }; sleep() { :; }; agy_pid() { echo 999999999; }; close_agy demo 1');
   assert.deepEqual(out.split('\n').slice(0, 2), ['Escape', 'C-u']);
 });
 
 // `--remote-control` registers every session as its own randomly named machine;
 // with the daemon running, a plain launch lists it under the daemon's machine.
-test('rc.sh: with the agy daemon active, open launches without --remote-control and needs no link', unixOnly, () => {
+test('rc.sh: with the agy daemon active, open launches without --remote-control and needs no link', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/daemon"; cmd_open_agy demo 2>&1; cat "$PROJECTS_DIR/launch"; typed; cat "$PROJECTS_DIR/agy-calls"');
   assert.match(out, /demo is open with agy: "demo on claude" under machine claude/);
   assert.match(out, /^agy --model some-model /m);
@@ -449,29 +448,29 @@ test('rc.sh: with the agy daemon active, open launches without --remote-control 
   assert.deepEqual(out.split('\n').filter((l) => l.startsWith('remote-control')), ['remote-control status'], 'only reads the daemon');
 });
 
-test('rc.sh: without an agy daemon, open keeps --remote-control and starts no daemon', unixOnly, () => {
+test('rc.sh: without an agy daemon, open keeps --remote-control and starts no daemon', () => {
   const out = agyOpen('cmd_open_agy demo 2>&1; cat "$PROJECTS_DIR/launch" "$PROJECTS_DIR/agy-calls"');
   assert.match(out, /^agy --remote-control --model some-model /m);
   assert.doesNotMatch(out, /remote-control (start|stop)/);
 });
 
-test('rc.sh: a late open leaves a daemon-mode session whose start has scrolled away', unixOnly, () => {
+test('rc.sh: a late open leaves a daemon-mode session whose start has scrolled away', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/daemon"; : > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/scrolled"; cmd_open_agy demo 2>&1; typed');
   assert.match(out, /already open with agy.*\nnothing$/);
 });
 
 // A draft hides agy's footer, so a late open waited the full 60 s for it.
-test('rc.sh: a late open on a used daemon-mode session answers at once', unixOnly, () => {
+test('rc.sh: a late open on a used daemon-mode session answers at once', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/daemon"; : > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; : > "$PROJECTS_DIR/nolink"; echo "> a draft" > "$PROJECTS_DIR/used"; n=0; sleep() { n=$((n+1)); }; cmd_open_agy demo 2>&1; echo "waits $n"; typed');
   assert.match(out, /already open with agy.*\nwaits 1\nnothing$/);
 });
 
-test('rc.sh: a late open on a used --remote-control session still prints its link', unixOnly, () => {
+test('rc.sh: a late open on a used --remote-control session still prints its link', () => {
   const out = agyOpen(': > "$PROJECTS_DIR/window"; : > "$PROJECTS_DIR/unnamed"; echo "> a draft" > "$PROJECTS_DIR/used"; cmd_open_agy demo 2>&1');
   assert.match(out, /already open with agy: https:\/\/antigravity\.google\.com\/r\/abc-v2$/);
 });
 
-test('rc.sh: a name agy did not confirm is not reported as set', unixOnly, () => {
+test('rc.sh: a name agy did not confirm is not reported as set', () => {
   // send-keys is dropped, so "Conversation renamed to" never appears.
   const out = agyOpen(': > "$PROJECTS_DIR/daemon"; eval "$(declare -f tmux | sed "1s/tmux/fake_tmux/")"; tmux() { [ "$1" = send-keys ] || fake_tmux "$@"; }; cmd_open_agy demo 2>&1');
   assert.match(out, /did not confirm the name/);
@@ -487,7 +486,7 @@ echo '{"status":"${status}","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions
 claude_pid() { echo $P; }
 cmd_close ${flags} demo 2>&1; echo "exit $?"; cat "$KEYS"`;
 
-test('rc.sh: close --force on a session waiting at a dialog sends Escape before /exit, never Enter into the dialog (#69)', unixOnly, () => {
+test('rc.sh: close --force on a session waiting at a dialog sends Escape before /exit, never Enter into the dialog (#69)', () => {
   const out = rc(closeSnippet('waiting', '--force'), { screen: promptScreen('') });
   const keys = out.split('\n').filter((l) => l.startsWith('send-keys'));
   assert.match(keys[0], /Escape/, out);
@@ -495,20 +494,20 @@ test('rc.sh: close --force on a session waiting at a dialog sends Escape before 
   assert.match(keys[2], /Enter/);
 });
 
-test('rc.sh: close without --force refuses a waiting session and types nothing (#69)', unixOnly, () => {
+test('rc.sh: close without --force refuses a waiting session and types nothing (#69)', () => {
   const out = rc(closeSnippet('waiting'), { screen: promptScreen('') });
   assert.match(out, /still working \(status waiting\)/);
   assert.match(out, /exit 2/);
   assert.doesNotMatch(out, /send-keys/);
 });
 
-test('rc.sh: a plain close of an idle session sends no Escape (#69)', unixOnly, () => {
+test('rc.sh: a plain close of an idle session sends no Escape (#69)', () => {
   const out = rc(closeSnippet('idle'), { screen: promptScreen('') });
   assert.doesNotMatch(out, /Escape/);
   assert.match(out, /send-keys .*\/exit/);
 });
 
-test('rc.sh: a plain close backs out when a turn started while it typed /exit (#69)', unixOnly, () => {
+test('rc.sh: a plain close backs out when a turn started while it typed /exit (#69)', () => {
   // The session file turns busy right after /exit was typed.
   const snippet = `touch "$KEYS"
 sleep 3 & P=$!
@@ -531,7 +530,7 @@ test('rc.sh: a session file whose pid now belongs to another process is not beli
   assert.equal(rc(`echo '{"status":"idle"}' > "$CLAUDE_CONFIG_DIR/sessions/$$.json"; info $$ .status`), 'idle', 'no procStart: trusted');
 });
 
-test('rc.sh: close-idle names a session waiting at a prompt instead of only keeping it (#71)', unixOnly, () => {
+test('rc.sh: close-idle names a session waiting at a prompt instead of only keeping it (#71)', () => {
   const out = rc(`sleep 3 & P=$!
 echo '{"status":"waiting","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"
 claude_pid() { echo $P; }
@@ -541,25 +540,25 @@ cmd_close_idle`, { screen: promptScreen('') });
   assert.match(out, /NEEDS-ANSWER demo: waiting at a prompt/);
 });
 
-test('rc.sh: close-idle --on forwards the keep-open list and the idle limit (#72)', unixOnly, () => {
+test('rc.sh: close-idle --on forwards the keep-open list and the idle limit (#72)', () => {
   const r = machinesWithEnv({ RC_KEEP_OPEN: 'chogan files', RC_IDLE_HOURS: '48' });
   assert.match(r.log, /RC_KEEP_OPEN=chogan\\ files RC_IDLE_HOURS=48 "\$d"\/scripts\/rc\.sh close-idle/);
   assert.equal(r.stdinTar.includes('hub/CLAUDE.md'), true, 'the hub instructions travel too');
 });
 
-test('rc.sh: a symlink to another project is not listed as a project (#73)', unixOnly, () => {
+test('rc.sh: a symlink to another project is not listed as a project (#73)', () => {
   const out = rc(`ln -s "$PROJECTS_DIR/demo" "$PROJECTS_DIR/alias"; projects`, { folders: { demo: ['conversation'] }, windows: [] });
   assert.equal(out, 'demo');
 });
 
-test('rc.sh: a closed hub row has no "no status file" note (#73)', unixOnly, () => {
+test('rc.sh: a closed hub row has no "no status file" note (#73)', () => {
   const r = machines({ config: twoMachines, args: ['list'] });
   const hub = r.stdout.split('\n').find((l) => /\bhub\b/.test(l));
   assert.ok(hub);
   assert.doesNotMatch(hub, /no status file/);
 });
 
-test('rc.sh: list asks the machines in parallel, so two machines that are off cost one timeout (#73)', unixOnly, () => {
+test('rc.sh: list asks the machines in parallel, so two machines that are off cost one timeout (#73)', () => {
   const config = { machines: { a: { ssh: 'ha' }, b: { ssh: 'hb' }, c: { ssh: 'hc' } } };
   const t = Date.now();
   const r = machines({ config, args: ['list'], sshDelay: 1 });
@@ -573,7 +572,7 @@ function machinesWithEnv(env) {
   return machines({ config: twoMachines, sshReply: { laptop: 'closed 0\n' }, args: ['close-idle', '--on', 'hm-pc'], env });
 }
 
-test('rc.sh: list marks a session waiting at a prompt (#71)', unixOnly, () => {
+test('rc.sh: list marks a session waiting at a prompt (#71)', () => {
   const out = rc(`sleep 3 & P=$!
 echo '{"status":"waiting","statusUpdatedAt":1}' > "$CLAUDE_CONFIG_DIR/sessions/$P.json"
 claude_pid() { echo $P; }
@@ -583,7 +582,7 @@ cmd_list`, { screen: promptScreen('') });
   assert.match(out, /demo\s+open\s+waiting.*waiting for an answer to a prompt/);
 });
 
-test('rc.sh open: refuses with a clear message when little memory is available, except for the hub (#78)', unixOnly, () => {
+test('rc.sh open: refuses with a clear message when little memory is available, except for the hub (#78)', () => {
   const low = { env: { RC_FAKE_AVAIL_MB: '1500' }, folders: { demo: ['conversation'] } };
   const out = rc('( cmd_open demo ) 2>&1; echo "exit $?"', low);
   assert.match(out, /not opening demo: only 1500 MB of memory is available here \(needs 4096 MB/);
@@ -594,7 +593,7 @@ test('rc.sh open: refuses with a clear message when little memory is available, 
   assert.match(rc('( ensure_memory demo ) 2>&1; true', { ...low, env: { RC_FAKE_AVAIL_MB: '1500', RC_MIN_AVAIL_MB: '2000' } }), /needs 2000 MB/);
 });
 
-test('rc.sh open: a project that is already open is not refused for memory (#78)', unixOnly, () => {
+test('rc.sh open: a project that is already open is not refused for memory (#78)', () => {
   const out = rc('claude_pid() { echo 99; }; info() { echo demo; }; ( cmd_open demo ) 2>&1; echo "exit $?"', { env: { RC_FAKE_AVAIL_MB: '10' }, folders: { demo: ['conversation'] } });
   assert.match(out, /demo is already open/);
   assert.match(out, /exit 0/);

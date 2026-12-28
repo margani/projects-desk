@@ -7,9 +7,8 @@
 // when the file is missing. Prints the JSON response; exits 1 if success is
 // false, 2 on bad usage, 3 if there is no token.
 //
-// In Node rather than bash with curl and jq, so that one copy runs on Windows,
-// macOS and Linux. fetch also keeps the token off every command line, where
-// any process on the machine could read it with ps.
+// In Node rather than bash with curl and jq: fetch keeps the token off every
+// command line, where any process on the machine could read it with ps.
 import { readFileSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';

@@ -30,7 +30,7 @@ async function findCheckouts(dir, depth, found) {
   try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
   if (entries.some((e) => e.name === '.git')) {
     try {
-      const url = (await run('git', ['-C', dir, 'remote', 'get-url', 'origin'], { windowsHide: true })).stdout;
+      const url = (await run('git', ['-C', dir, 'remote', 'get-url', 'origin'])).stdout;
       const slug = githubSlug(url)?.toLowerCase();
       // The first checkout found wins; a second clone (e.g. atlas-test) is ignored.
       if (slug && !found.has(slug)) found.set(slug, dir);
