@@ -126,6 +126,7 @@
       });
       count.textContent = shownRows === rows.length ? String(rows.length) : shownRows + ' of ' + rows.length;
       none.hidden = shownRows > 0;
+      list.hidden = shownRows === 0;
     };
     var fromHash = function () {
       if (location.hash.replace(/^#\/?/, '').split('?')[0] !== 'issues') return;

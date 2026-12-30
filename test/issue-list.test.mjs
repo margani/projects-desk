@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderSite } from '../scripts/lib/site.mjs';
+import * as lib from '../scripts/lib/issues.mjs';
 
 const status = (project, extra = {}) => JSON.stringify({
   schema_version: 5, project, repo_url: `https://github.com/acme/${project}`, health: 'ok', health_reason: 'fine',
@@ -41,4 +42,19 @@ test('a project without a list from GitHub keeps its tasks and is named with wha
   const html = await page();
   assert.match(listOf(html), /From the file/);
   assert.match(html, /Not listed \(no issue list from GitHub\): gamma \(2\)\./);
+});
+
+test('a project with no rows is still a filter choice', async () => {
+  const { html } = await renderSite({ statusRows: [{ name: 'quiet', text: status('quiet') }], css: '', js: '', now: 0 });
+  assert.match(html, /<option value="quiet">quiet<\/option>/);
+});
+
+test('an unknown count, an invalid file and an old list are all named', async () => {
+  const entries = [{ name: 'nocount', text: status('nocount', { open_issues: null }) }, { name: 'broken', text: '{' }, { name: 'old', text: status('old') }];
+  const issues = { projects: { old: { open_issues: 0, closed_issues: 1, owner_tasks: [], issues: [] } } };
+  const marked = lib.keepLastGood({ projects: {} }, issues, [{ ok: true, data: { project: 'old' } }]);
+  const { html } = await renderSite({ statusRows: entries, issues: marked, css: '', js: '', now: 0 });
+  assert.match(html, /Not listed \(no issue list from GitHub\): nocount\./);
+  assert.match(html, /showing an older list: old\./);
+  assert.match(html, /Not listed \(invalid status file\): broken\./);
 });

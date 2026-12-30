@@ -63,6 +63,17 @@ export async function collectIssues(entries, { ghImpl, now = Date.now(), limit =
   return { generated_at: new Date(now).toISOString(), projects, problems };
 }
 
+/**
+ * A project GitHub failed for keeps its last good answer, marked `stale` so the
+ * page can say the list is old instead of showing it as current.
+ */
+export function keepLastGood(issues, previous, entries) {
+  for (const [k, v] of Object.entries(previous?.projects ?? {})) {
+    if (!(k in issues.projects) && entries.some((x) => x.ok && x.data.project === k)) issues.projects[k] = { ...v, stale: true };
+  }
+  return issues;
+}
+
 /** usage/issues.json: an object, or why it cannot be used. */
 export function checkIssues(value) {
   if (value === null || typeof value !== 'object' || value.projects === null || typeof value.projects !== 'object') return 'no projects';

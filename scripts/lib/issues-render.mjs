@@ -4,25 +4,31 @@
 import { escapeHtml as e, relativeTime } from './render.mjs';
 
 /**
- * @returns {{ rows: object[], missing: {project: string, count: number}[] }}
+ * @returns {{ rows: object[], missing: {project: string, count: number|null}[], stale: string[], invalid: string[] }}
  *   rows newest update first. A project GitHub's list does not cover still
  *   gives its status file's owner tasks (no dates), and is named in `missing`
- *   with the open issues that are not listed.
+ *   with the open issues that are not listed (null: how many is not known).
+ *   `stale` shows an older answer; `invalid` status files cannot be read at all.
  */
 export function issueRows(entries, issues) {
   const rows = [];
   const missing = [];
-  for (const { ok, data: d } of entries) {
-    if (!ok) continue;
+  const stale = [];
+  const invalid = [];
+  for (const { ok, name, data: d } of entries) {
+    if (!ok) { invalid.push(name); continue; }
+    if (issues?.projects?.[d.project]?.stale) stale.push(d.project);
     const listed = issues?.projects?.[d.project]?.issues;
     const items = Array.isArray(listed) ? listed : d.owner_tasks.map((t) => ({ ...t, mine: true }));
     for (const i of items) rows.push({ labels: [], created_at: null, updated_at: null, ...i, project: d.project });
-    const unlisted = Array.isArray(listed) ? 0 : (d.open_issues ?? 0) - items.length;
-    if (unlisted > 0) missing.push({ project: d.project, count: unlisted });
+    if (Array.isArray(listed)) continue;
+    if (d.open_issues === null) {
+      if (d.repo_url) missing.push({ project: d.project, count: null });
+    } else if (d.open_issues > items.length) missing.push({ project: d.project, count: d.open_issues - items.length });
   }
   const time = (r) => Date.parse(r.updated_at) || 0;
   rows.sort((a, b) => time(b) - time(a) || a.project.localeCompare(b.project));
-  return { rows, missing };
+  return { rows, missing, stale, invalid };
 }
 
 const option = (value, text) => `<option value="${e(value)}">${e(text)}</option>`;
@@ -37,8 +43,11 @@ function row(r, now) {
 }
 
 export function renderIssuesView(entries, issues, now) {
-  const { rows, missing } = issueRows(entries, issues);
-  const projects = [...new Set(rows.map((r) => r.project))].sort((a, b) => a.localeCompare(b));
+  const { rows, missing, stale, invalid } = issueRows(entries, issues);
+  // Every project, also one with no rows: a project's tile must filter to it,
+  // not fall back to showing everyone's issues.
+  const projects = entries.filter((x) => x.ok).map((x) => x.data.project).sort((a, b) => a.localeCompare(b));
+  const note = (text, names) => (names.length ? `<p class="empty">${text}: ${names.map(e).join(', ')}.</p>` : '');
   const labels = [...new Set(rows.flatMap((r) => r.labels))].sort((a, b) => a.localeCompare(b));
   return `<section class="view" data-view="issues" data-title="Open issues" aria-labelledby="h-issues" hidden>
     <a class="back" href="#/overview">← Overview</a>
@@ -50,7 +59,9 @@ export function renderIssuesView(entries, issues, now) {
       <select name="sort" aria-label="Sort by">${[['updated', 'Recently updated'], ['stale', 'Least recently updated'], ['created', 'Newest'], ['oldest', 'Oldest'], ['project', 'Project']].map(([v, t]) => option(v, t)).join('')}</select>
       <label class="issue-mine"><input type="checkbox" name="mine" value="1"> Only mine</label>
     </form>
-    ${missing.length ? `<p class="empty">Not listed (no issue list from GitHub): ${missing.map((m) => `${e(m.project)} (${m.count})`).join(', ')}.</p>` : ''}
+    ${note('Not listed (no issue list from GitHub)', missing.map((m) => (m.count === null ? m.project : `${m.project} (${m.count})`)))}
+    ${note('GitHub did not answer last time, showing an older list', stale)}
+    ${note('Not listed (invalid status file)', invalid)}
     <ul class="issue-list">${rows.map((r) => row(r, now)).join('\n')}</ul>
     <p class="empty issue-none"${rows.length ? ' hidden' : ''}>No issue matches.</p>
   </section>`;

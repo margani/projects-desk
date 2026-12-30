@@ -14,7 +14,7 @@ import { query, usageStatement } from './lib/d1.mjs';
 import { collectApps } from './lib/apps.mjs';
 import { loadStatus } from './lib/schema.mjs';
 import { fetchLimits, scanTranscripts, buildClaudeUsage, readModelSettings, openConversations } from './lib/claude-usage.mjs';
-import { collectIssues } from './lib/issues.mjs';
+import { collectIssues, keepLastGood } from './lib/issues.mjs';
 import os from 'node:os';
 
 const desk = loadDeskConfig();
@@ -50,7 +50,7 @@ const collectClaude = async () => {
 // A project GitHub failed for keeps its last good numbers.
 const issues = await collectIssues(entries);
 const prevIssues = await readJson('usage/issues.json');
-for (const [k, v] of Object.entries(prevIssues?.projects ?? {})) if (!(k in issues.projects) && entries.some((x) => x.ok && x.data.project === k)) issues.projects[k] = v;
+keepLastGood(issues, prevIssues, entries);
 // Claude is opt-in: it reads an undocumented endpoint with the Claude Code login.
 const [github, fresh, apps, { claude = null, scan = null } = {}] = await Promise.all([collectUsage(accounts), collectStorage(sources), collectApps(entries, { hosts: desk.domains }), desk.claude ? collectClaude() : undefined]);
 // A failed source shows its last reading instead of an empty row.
