@@ -16,7 +16,7 @@ const fakeGh = (counts) => async (args) => {
     return JSON.stringify({ data: { repository: { open: { totalCount: counts[repo].open }, closed: { totalCount: counts[repo].closed } } } });
   }
   const repo = args[args.indexOf('-R') + 1].split('/')[1];
-  return JSON.stringify(counts[repo].mine ?? []);
+  return JSON.stringify(args.includes('--assignee') ? counts[repo].mine ?? [] : counts[repo].all ?? []);
 };
 
 test('repoSlug reads github https urls only', () => {
@@ -26,11 +26,19 @@ test('repoSlug reads github https urls only', () => {
   assert.equal(repoSlug(null), null);
 });
 
-test('readRepo returns counts and the owner tasks', async () => {
-  const gh = fakeGh({ app: { open: 3, closed: 25, mine: [{ title: 'Do it', url: 'https://github.com/acme/app/issues/9' }] } });
-  assert.deepEqual(await readRepo('acme/app', { ghImpl: gh }), {
-    open_issues: 3, closed_issues: 25, owner_tasks: [{ title: 'Do it', url: 'https://github.com/acme/app/issues/9' }],
-  });
+const issue = (n, extra = {}) => ({ title: `Issue ${n}`, url: `https://github.com/acme/app/issues/${n}`, createdAt: '2026-11-01T00:00:00Z', updatedAt: `2026-11-0${n}T00:00:00Z`, labels: [], ...extra });
+
+test('readRepo returns counts, the owner tasks and every open issue', async () => {
+  const mine = [{ title: 'Issue 2', url: 'https://github.com/acme/app/issues/2' }];
+  const gh = fakeGh({ app: { open: 2, closed: 25, mine, all: [issue(1, { labels: [{ name: 'bug' }] }), issue(2)] } });
+  const out = await readRepo('acme/app', { ghImpl: gh });
+  assert.equal(out.open_issues, 2);
+  assert.equal(out.closed_issues, 25);
+  assert.deepEqual(out.owner_tasks, mine);
+  assert.deepEqual(out.issues.map((i) => [i.title, i.mine, i.labels, i.updated_at]), [
+    ['Issue 1', false, ['bug'], '2026-11-01T00:00:00Z'],
+    ['Issue 2', true, [], '2026-11-02T00:00:00Z'],
+  ]);
 });
 
 test('collectIssues skips a repo GitHub cannot answer for and says so', async () => {
@@ -69,5 +77,5 @@ test('a repo with issues disabled has no owner tasks and is not a problem', asyn
   };
   const out = await collectIssues([{ ok: true, data: { project: 'fork', repo_url: 'https://github.com/acme/fork' } }], { ghImpl, now: 0 });
   assert.deepEqual(out.problems, []);
-  assert.deepEqual(out.projects.fork, { open_issues: 0, closed_issues: 0, owner_tasks: [] });
+  assert.deepEqual(out.projects.fork, { open_issues: 0, closed_issues: 0, owner_tasks: [], issues: [] });
 });

@@ -754,3 +754,29 @@ p.users-line { font-size: 13.5px; }
   .desk-name { font-size: 12px; }
   .desk-host { margin-top: -4px; font-size: 10px; }
 }
+
+/* The flat list of open issues (#/issues) */
+a.stat { color: inherit; }
+a.stat:hover { background: var(--tint); text-decoration: none; }
+.issue-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.issue-filters input[type="search"], .issue-filters select {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; min-width: 0; min-height: 40px;
+}
+.issue-filters input[type="search"] { flex: 1 1 220px; }
+.issue-mine { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; min-height: 40px; }
+.issue-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.issue-list:empty { display: none; }
+.issue-list li[hidden] { display: none; }
+.issue-list li + li { border-top: 1px solid var(--divider); }
+.issue-list a { display: block; padding: 10px 14px; color: var(--text); }
+.issue-list a:hover { background: var(--tint); text-decoration: none; }
+.issue-title { display: block; overflow-wrap: anywhere; text-align: left; }
+a.stat .stat-value::after { content: " ›"; color: var(--faint); font-weight: 400; }
+.issue-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--muted); }
+.issue-label { background: var(--tint); border-radius: 6px; padding: 0 6px; }
+.issue-you { background: var(--attention-bg); color: var(--attention-fg); border-radius: 6px; padding: 0 6px; }
+@media (max-width: 640px) {
+  .issue-filters select { flex: 1 1 40%; }
+  .issue-filters input[type="search"] { flex-basis: 100%; }
+}

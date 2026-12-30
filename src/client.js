@@ -64,7 +64,7 @@
     views.forEach(function (v) { v.hidden = v !== view; });
     shown = view;
     var key = view.getAttribute('data-view');
-    var tab = key.indexOf('p/') === 0 ? 'overview' : key;
+    var tab = key.indexOf('p/') === 0 || key === 'issues' ? 'overview' : key;
     tabs.forEach(function (t) {
       if (t.getAttribute('data-tab') === tab) t.setAttribute('aria-current', 'page');
       else t.removeAttribute('aria-current');
@@ -87,6 +87,75 @@
     };
     window.addEventListener('scroll', remember, { passive: true });
     if (pageBox) pageBox.addEventListener('scroll', remember, { passive: true });
+  }
+
+  // The flat issue list (#/issues). Its filters live in the hash, so a tile
+  // can open it already filtered and Back or a reload keeps what was picked.
+  var list = document.querySelector('[data-view="issues"] .issue-list');
+  if (list) {
+    var box = list.closest('.view');
+    var form = box.querySelector('.issue-filters');
+    var field = function (name) { return form.querySelector('[name="' + name + '"]'); };
+    var rows = Array.prototype.slice.call(list.children);
+    var none = box.querySelector('.issue-none');
+    var count = box.querySelector('.issue-count');
+    var names = ['q', 'project', 'label', 'sort'];
+    var num = function (row, key) { return Date.parse(row.getAttribute('data-' + key)) || 0; };
+    var byName = function (a, b) { return a.getAttribute('data-project').localeCompare(b.getAttribute('data-project')); };
+    var SORTS = {
+      updated: function (a, b) { return num(b, 'updated') - num(a, 'updated'); },
+      stale: function (a, b) { return (num(a, 'updated') || Infinity) - (num(b, 'updated') || Infinity); },
+      created: function (a, b) { return num(b, 'created') - num(a, 'created'); },
+      oldest: function (a, b) { return (num(a, 'created') || Infinity) - (num(b, 'created') || Infinity); },
+      project: function (a, b) { return byName(a, b) || num(b, 'updated') - num(a, 'updated'); },
+    };
+    var apply = function () {
+      var q = field('q').value.trim().toLowerCase();
+      var project = field('project').value;
+      var label = field('label') ? field('label').value : '';
+      var mine = field('mine').checked;
+      var shownRows = 0;
+      rows.sort(SORTS[field('sort').value] || SORTS.updated).forEach(function (row) {
+        var ok = (!project || row.getAttribute('data-project') === project)
+          && (!mine || row.hasAttribute('data-mine'))
+          && (!label || JSON.parse(row.getAttribute('data-labels')).indexOf(label) !== -1)
+          && (!q || row.getAttribute('data-text').indexOf(q) !== -1);
+        row.hidden = !ok;
+        if (ok) shownRows++;
+        list.appendChild(row);
+      });
+      count.textContent = shownRows === rows.length ? String(rows.length) : shownRows + ' of ' + rows.length;
+      none.hidden = shownRows > 0;
+    };
+    var fromHash = function () {
+      if (location.hash.replace(/^#\/?/, '').split('?')[0] !== 'issues') return;
+      var params = new URLSearchParams(location.hash.split('?')[1] || '');
+      names.forEach(function (name) {
+        var el = field(name);
+        if (!el) return;
+        el.value = params.get(name) || '';
+        // A select given a value it has no option for shows nothing.
+        if (el.tagName === 'SELECT' && el.selectedIndex < 0) el.selectedIndex = 0;
+      });
+      field('mine').checked = params.get('mine') === '1';
+      apply();
+    };
+    var toHash = function () {
+      var params = new URLSearchParams();
+      names.forEach(function (name) {
+        var el = field(name);
+        if (el && el.value && !(name === 'sort' && el.value === 'updated')) params.set(name, el.value);
+      });
+      if (field('mine').checked) params.set('mine', '1');
+      var query = params.toString();
+      history.replaceState(null, '', '#/issues' + (query ? '?' + query : ''));
+      apply();
+    };
+    form.addEventListener('input', toHash);
+    form.addEventListener('change', toHash);
+    form.addEventListener('submit', function (ev) { ev.preventDefault(); });
+    window.addEventListener('hashchange', fromHash);
+    fromHash();
   }
 
   // Split view: one project pinned on the left of a wide screen, a

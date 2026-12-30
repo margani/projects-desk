@@ -14,7 +14,7 @@ with no commit and no deploy.
 ## What you get
 
 - **Desktop**: an icon for each project's live app, with its hostname under the name.
-- **Overview**: what needs you, across every project.
+- **Overview**: what needs you, across every project. The open-issue and task totals open one flat list of every open issue, to sort and filter by last update, project or label.
 - **Activity and Builds**: commits, lines changed and build times per project,
   plus GitHub Actions usage per account.
 - **Storage** (optional): used and free space on your disks, servers, rclone
