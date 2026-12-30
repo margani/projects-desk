@@ -41,7 +41,7 @@ async function headerFor(files) {
   return html.slice(html.indexOf('class="stats"'), html.indexOf('id="tasks-heading"'));
 }
 
-const tile = (value, label) => new RegExp(`<div class="stat"><span class="stat-value">${value}</span><span class="stat-label">${label}</span></div>`);
+const tile = (value, label) => new RegExp(`<(div|a) class="stat"[^>]*><span class="stat-value">${value}</span><span class="stat-label">${label}</span></\\1>`);
 
 test('stats row sums open issues (null left out) and the owner tasks', async () => {
   const row = await headerFor([status('a', 3, 2), status('b', 4, 1), status('c', null)]);

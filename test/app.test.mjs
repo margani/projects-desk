@@ -65,7 +65,7 @@ test('one view per tab, and a page per project that the list links to', async ()
   const views = [...html.matchAll(/<section class="view[^"]*"[^>]*data-view="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(views.length > 0);
   // The project list is part of the Overview. Claude is off here: no reading, no tab.
-  assert.deepEqual(views, ['desktop', 'overview', 'activity', 'builds', 'storage', 'p/b', 'p/a']);
+  assert.deepEqual(views, ['desktop', 'overview', 'issues', 'activity', 'builds', 'storage', 'p/b', 'p/a']);
   const tabs = [...html.matchAll(/href="([^"]+)" data-tab=/g)].map((m) => m[1]);
   assert.deepEqual(tabs, ['#/', '#/overview', '#/activity', '#/builds', '#/storage']);
   const list = html.slice(html.indexOf('data-view="overview"'), html.indexOf('data-view="activity"'));

@@ -52,7 +52,7 @@ async function page(files) {
   return readFile(path.join(dir, 'dist/index.html'), 'utf8');
 }
 const header = (html) => html.slice(html.indexOf('class="stats"'), html.indexOf('id="tasks-heading"'));
-const tile = (value, label) => new RegExp(`<div class="stat"><span class="stat-value">${value}</span><span class="stat-label">${label}</span></div>`);
+const tile = (value, label) => new RegExp(`<(div|a) class="stat"[^>]*><span class="stat-value">${value}</span><span class="stat-label">${label}</span></\\1>`);
 
 test('header sums open and closed; closed only over projects that report it', async () => {
   const html = await page([v3('a', 3, 10), v3('b', 4, null), v2('c', 5)]);

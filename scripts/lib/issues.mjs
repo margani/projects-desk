@@ -20,6 +20,17 @@ export function repoSlug(url) {
 
 const gh = async (args) => (await run('gh', args, { encoding: 'utf8', timeout: 30_000, maxBuffer: 16 * 1024 * 1024 })).stdout;
 
+// Far above any repo here; `gh` pages through the API up to this many.
+const MAX_LISTED = 1000;
+
+/** Every open issue of one repo, flat, for the page's list; `mine` marks the owner's. */
+async function listOpen(slug, mine, ghImpl) {
+  const all = JSON.parse(await ghImpl(['issue', 'list', '-R', slug, '--state', 'open', '--limit', String(MAX_LISTED), '--json', 'title,url,createdAt,updatedAt,labels']));
+  if (!Array.isArray(all)) throw new Error('no issue list in the answer');
+  const owned = new Set(mine.map((t) => t.url));
+  return all.map((i) => ({ title: i.title, url: i.url, created_at: i.createdAt, updated_at: i.updatedAt, labels: (i.labels ?? []).map((l) => l.name), mine: owned.has(i.url) }));
+}
+
 /** Counts and the owner's open issues for one repo; throws when GitHub cannot answer. */
 export async function readRepo(slug, { ghImpl = gh } = {}) {
   const [owner, name] = slug.split('/');
@@ -31,7 +42,8 @@ export async function readRepo(slug, { ghImpl = gh } = {}) {
   // reported a problem on every run (#51). There is nothing to list.
   const mine = repo.hasIssuesEnabled === false ? [] : JSON.parse(await ghImpl(['issue', 'list', '-R', slug, '--state', 'open', '--assignee', '@me', '--limit', '100', '--json', 'title,url']));
   if (!Array.isArray(mine)) throw new Error('no issue list in the answer');
-  return { open_issues: open, closed_issues: closed, owner_tasks: mine.map(({ title, url }) => ({ title, url })) };
+  const issues = open === 0 || repo.hasIssuesEnabled === false ? [] : await listOpen(slug, mine, ghImpl);
+  return { open_issues: open, closed_issues: closed, owner_tasks: mine.map(({ title, url }) => ({ title, url })), issues };
 }
 
 /**
@@ -49,6 +61,17 @@ export async function collectIssues(entries, { ghImpl, now = Date.now(), limit =
     else problems.push(`${todo[i].project}: ${String(s.reason?.message ?? s.reason).split('\n')[0].slice(0, 120)}`);
   });
   return { generated_at: new Date(now).toISOString(), projects, problems };
+}
+
+/**
+ * A project GitHub failed for keeps its last good answer, marked `stale` so the
+ * page can say the list is old instead of showing it as current.
+ */
+export function keepLastGood(issues, previous, entries) {
+  for (const [k, v] of Object.entries(previous?.projects ?? {})) {
+    if (!(k in issues.projects) && entries.some((x) => x.ok && x.data.project === k)) issues.projects[k] = { ...v, stale: true };
+  }
+  return issues;
 }
 
 /** usage/issues.json: an object, or why it cannot be used. */

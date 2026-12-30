@@ -55,8 +55,8 @@ export async function renderSite({ statusRows, usage = null, storage = null, app
   const entries = applyIssues(statusRows.map(({ name, text, problem }) => (problem ? { name, ok: false, problems: [problem] } : loadStatus(name, text))), issues);
   // The version id is a hash of the page rendered at a fixed time with no id,
   // so it changes when content or code changes, not on every request.
-  const fingerprint = renderPage(entries, { css, js, now: 0, version: '', usage, storage, apps, claude, users });
+  const fingerprint = renderPage(entries, { css, js, now: 0, version: '', issues, usage, storage, apps, claude, users });
   const version = await sha16(fingerprint);
-  const html = renderPage(entries, { css, js, now, version, usage, storage, apps, claude, users, updatedAt });
+  const html = renderPage(entries, { css, js, now, version, issues, usage, storage, apps, claude, users, updatedAt });
   return { entries, version, html };
 }

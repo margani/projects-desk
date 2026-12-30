@@ -6,6 +6,7 @@ import { renderUsage, renderUsageAlert } from './usage-render.mjs';
 import { renderStorage, renderStorageAlert } from './storage-render.mjs';
 import { renderClaude, renderClaudeAlert } from './claude-render.mjs';
 import { renderDesktop } from './desktop-render.mjs';
+import { renderIssuesView } from './issues-render.mjs';
 import { renderUsersLine } from './users.mjs';
 
 const HEALTH_ORDER = { blocked: 0, attention: 1, ok: 2 };
@@ -201,7 +202,7 @@ function renderProjectPage({ data: d, outdated }, now, users = null) {
       open: d.open_issues,
       closed: Number.isInteger(d.closed_issues) ? d.closed_issues : null,
       tasks: d.owner_tasks.length,
-    }, `${e(d.project)} totals`)}
+    }, `${e(d.project)} totals`, `#/issues?project=${encodeURIComponent(d.project)}`)}
     <div class="details-grid panel">
       <div class="details-col">
         ${d.owner_tasks.length ? `
@@ -263,17 +264,20 @@ function renderStats(sorted) {
     open: openKnown.length ? sum(openKnown, 'open_issues') : null,
     closed: closedKnown.length ? sum(closedKnown, 'closed_issues') : null,
     tasks: valid.reduce((n, x) => n + x.data.owner_tasks.length, 0),
-  }, 'Totals');
+  }, 'Totals', '#/issues');
 }
 
 /** The open / closed / tasks tiles; a null count (not reported) has no tile rather than a 0. */
-function statTiles({ open, closed, tasks }, label) {
-  const tile = (value, one, many) =>
-    `<div class="stat"><span class="stat-value">${value}</span><span class="stat-label">${value === 1 ? one : many}</span></div>`;
+// The open and task tiles open the flat list (`listHref`); closed issues are not listed.
+function statTiles({ open, closed, tasks }, label, listHref) {
+  const tile = (value, one, many, href) => {
+    const inner = `<span class="stat-value">${value}</span><span class="stat-label">${value === 1 ? one : many}</span>`;
+    return href ? `<a class="stat" href="${e(href)}">${inner}</a>` : `<div class="stat">${inner}</div>`;
+  };
   const tiles = [];
-  if (open !== null) tiles.push(tile(open, 'open issue', 'open issues'));
+  if (open !== null) tiles.push(tile(open, 'open issue', 'open issues', listHref));
   if (closed !== null) tiles.push(tile(closed, 'closed issue', 'closed issues'));
-  tiles.push(tile(tasks, 'your task', 'your tasks'));
+  tiles.push(tile(tasks, 'your task', 'your tasks', `${listHref}${listHref.includes('?') ? '&' : '?'}mine=1`));
   return `
   <section class="stats" aria-label="${label}">${tiles.join('')}</section>`;
 }
@@ -322,7 +326,7 @@ const installIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"
  *   usage: usage/github.json, storage: usage/storage.json, or null when not collected.
  *   updatedAt: when the newest data arrived (the Worker renders on every request).
  */
-export function renderPage(entries, { css, js, now, version, usage = null, storage = null, apps = null, claude = null, users = null, updatedAt = null }) {
+export function renderPage(entries, { css, js, now, version, issues = null, usage = null, storage = null, apps = null, claude = null, users = null, updatedAt = null }) {
   const sorted = sortEntries(entries);
   const builtIso = updatedAt ?? new Date(now).toISOString();
   const invalid = sorted.filter((x) => !x.ok);
@@ -394,6 +398,7 @@ ${renderTabs(claude)}
     </div>` : ''}
     ${sorted.length ? '' : '<p class="empty">No status files found in status/.</p>'}
   </section>
+  ${renderIssuesView(sorted, issues, now)}
   <section class="view" data-view="activity" data-title="Activity" hidden>
     ${renderKpis(sorted)}
     ${renderActivity(sorted)}
