@@ -248,7 +248,10 @@ function rootWorld(ageDays = 10) {
   w.log = join(w.dir, 'sudo.log');
   const sudo = join(w.dir, 'sudo');
   writeFileSync(sudo, `#!/bin/sh\necho "$*" >> "${w.log}"\nexec "$@"\n`); chmodSync(sudo, 0o755);
-  w.ctx = { procDir: w.procDir, uid: process.getuid() + 1, sudo: [sudo] };
+  w.docker = join(w.dir, 'docker');
+  w.mounts = (src) => { writeFileSync(w.docker, `#!/bin/sh\ncase "$1" in ps) echo abc;; inspect) echo "${src}";; esac\n`); chmodSync(w.docker, 0o755); };
+  w.mounts('/srv/elsewhere');
+  w.ctx = { procDir: w.procDir, uid: process.getuid() + 1, sudo: [sudo], docker: w.docker };
   return w;
 }
 const linuxOnly = { skip: process.platform !== 'linux' && 'uses GNU find and rm' };
@@ -270,5 +273,15 @@ test('it is not removed as root when something inside changed recently, a proces
   const mounted = rootWorld();
   writeFileSync(join(mounted.procDir, 'self', 'mountinfo'), `1 2 0:1 / ${mounted.path}/scratchpad/m rw - ext4 /dev/x rw\n`);
   assert.match(apply(mounted.result, mounted.ctx).failed[0].error, /mounted/);
-  for (const w of [recent, used, mounted]) assert.equal(existsSync(w.path), true);
+  const opened = rootWorld();
+  mkdirSync(join(opened.procDir, '6', 'fd'), { recursive: true }); symlinkSync(join(opened.path, 'scratchpad', 'x.txt'), join(opened.procDir, '6', 'fd', '3'));
+  // Only root's find can see it in real life; the fake /proc entry has no readable cmdline.
+  assert.match(apply(opened.result, opened.ctx).failed[0].error, /process/);
+  const boxed = rootWorld();
+  boxed.mounts(`${boxed.path}/scratchpad/data`);
+  assert.match(apply(boxed.result, boxed.ctx).failed[0].error, /container/);
+  const itself = rootWorld();
+  writeFileSync(join(itself.procDir, 'self', 'mountinfo'), `1 2 0:1 / ${itself.path} rw - ext4 /dev/x rw\n`);
+  assert.match(apply(itself.result, itself.ctx).failed[0].error, /mounted/);
+  for (const w of [recent, used, mounted, opened, boxed, itself]) assert.equal(existsSync(w.path), true);
 });

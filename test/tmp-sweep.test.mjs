@@ -10,7 +10,8 @@ import { tempDirSync } from './helpers/tmp.mjs';
 function world() {
   const dir = realpathSync(tempDirSync('scratch-test-'));
   const root = join(dir, 'root'), procDir = join(dir, 'proc');
-  mkdirSync(root); mkdirSync(procDir);
+  mkdirSync(root); mkdirSync(join(procDir, 'self'), { recursive: true });
+  writeFileSync(join(procDir, 'self', 'mountinfo'), '');
   const old = new Date(Date.now() - 3 * 86400000);
   const make = (name, files = ['f'], age = old) => {
     const p = join(root, name);
@@ -25,10 +26,12 @@ function world() {
 test('day-old test and browser leftovers are removed', () => {
   const w = world();
   const gone = [
-    w.make('rc-test-Ab12Cd'), w.make('dash-app-Ab12Cd'), w.make('com.google.Chrome.03beeU'), w.make('miniflare-0ee6d6'),
-    w.make('playwright_chromiumdev_profile-Ab12Cd'), w.make('shot--Ab12Cd'), w.make('pub--Ab12Cd', ['Local State']),
+    w.make('rc-test-Ab12Cd'), w.make('dash-app-Ab12Cd'), w.make('com.google.Chrome.03beeU'), w.make('miniflare-Ab12Cd'),
+    w.make('playwright_chromiumdev_profile-Ab12Cd'), w.make('shot--Ab12Cd'), w.make('pub--Ab12Cd', ['Local State']), w.make('probe--Qi6NgD', ['DevToolsActivePort']),
     w.make('tmp.00R7ciZuqt', []),
   ];
+  const single = join(w.root, '.com.google.Chrome.Ab12Cd');
+  writeFileSync(single, 'x'); utimesSync(single, w.old, w.old); gone.push(single);
   const r = w.run();
   assert.equal(r.failed.length, 0, JSON.stringify(r.failed));
   assert.equal(r.removed.length, gone.length);
@@ -75,4 +78,29 @@ test('without apply nothing is deleted', () => {
   const p = w.make('rc-test-Ab12Cd');
   assert.equal(w.run({ apply: false }).removed.length, 1);
   assert.equal(existsSync(p), true);
+});
+
+test('folders somebody named by hand are kept, however old (#89 review)', () => {
+  const w = world();
+  const keep = ['dash-backup', 'dash-status-report', 'storage-export', 'storage-assets', 'claude-home-backup', 'claude-build-output', 'iw-photos', 'playwright-login-profile-admin'].map((n) => w.make(n));
+  assert.deepEqual(w.run().removed, []);
+  for (const p of keep) assert.equal(existsSync(p), true, p);
+});
+
+test('a folder with something mounted in it is kept', () => {
+  const w = world();
+  const p = w.make('rc-test-Ab12Cd');
+  writeFileSync(join(w.procDir, 'self', 'mountinfo'), `1 2 0:1 / ${p}/m rw - ext4 /dev/x rw\n`);
+  w.run();
+  assert.equal(existsSync(p), true);
+});
+
+test('a fresh file in an unreadable subfolder keeps the folder', () => {
+  const w = world();
+  const p = w.make('storage-Ab12Cd', []);
+  mkdirSync(join(p, 'shut')); writeFileSync(join(p, 'shut', 'new'), 'x');
+  chmodSync(join(p, 'shut'), 0o000);
+  utimesSync(p, w.old, w.old);
+  w.run();
+  assert.equal(existsSync(join(p, 'shut', 'new')), true);
 });

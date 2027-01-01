@@ -195,12 +195,29 @@ function hasForeignDirs(dir, uid) {
 // could not look inside, and could not see what other users' processes use, so
 // both are checked again with what root and /proc can tell, before anything is
 // deleted: a partial delete would leave fresh timestamps behind.
-function removeAsRoot(real, { sudo = ['sudo', '-n'], procDir = '/proc', now = Date.now(), minAgeMs = DEFAULTS.minAgeMs }) {
+function removeAsRoot(real, { sudo = ['sudo', '-n'], docker = 'docker', procDir = '/proc', now = Date.now(), minAgeMs = DEFAULTS.minAgeMs }) {
   const run = (...a) => execFileSync(sudo[0], [...sudo.slice(1), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (referencedByProcess(real, procDir, undefined) !== false) throw new Error('used by a process of another user, or not checkable');
   let mounts = '';
   try { mounts = readFileSync(path.join(procDir, 'self', 'mountinfo'), 'utf8'); } catch { throw new Error('mounts cannot be checked'); }
-  if (mounts.split('\n').some((l) => l.split(' ')[4]?.startsWith(real + '/'))) throw new Error('something is mounted inside');
+  if (mounts.split('\n').some((l) => l.split(' ')[4] === real || l.split(' ')[4]?.startsWith(real + '/'))) throw new Error('something is mounted inside');
+  // As ourselves, another user's cwd and open files are unreadable, so root looks.
+  let links;
+  try { links = run('find', procDir, '-maxdepth', '3', '(', '-lname', real, '-o', '-lname', `${real}/*`, ')'); }
+  catch (err) {
+    // Processes end while find walks /proc; anything else means it did not look.
+    if (err.status !== 1 || String(err.stderr).split('\n').some((l) => l && !l.includes('No such file'))) throw err;
+    links = err.stdout;
+  }
+  if (links.trim()) throw new Error(`open in a process: ${links.trim().split('\n')[0]}`);
+  // A container's bind mount is not in our mount table. Stopped ones count too.
+  let hasDocker = true;
+  try { execFileSync(docker, ['--version'], { stdio: 'ignore' }); } catch (err) { if (err.code !== 'ENOENT') throw err; hasDocker = false; }
+  if (hasDocker) {
+    const ids = run(docker, 'ps', '-aq').split('\n').filter(Boolean);
+    const sources = ids.length ? run(docker, 'inspect', '-f', '{{range .Mounts}}{{println .Source}}{{end}}', ...ids).split('\n') : [];
+    if (sources.some((m) => m === real || m.startsWith(real + '/'))) throw new Error('a container mounts something inside');
+  }
   const recent = run('find', real, '-newermt', `@${Math.floor((now - minAgeMs) / 1000)}`, '-print', '-quit');
   if (recent.trim()) throw new Error(`changed recently inside: ${recent.trim()}`);
   run('rm', '-rf', '--one-file-system', '--', real);
