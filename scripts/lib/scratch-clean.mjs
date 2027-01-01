@@ -196,18 +196,23 @@ function hasForeignDirs(dir, uid) {
 // both are checked again with what root and /proc can tell, before anything is
 // deleted: a partial delete would leave fresh timestamps behind.
 function removeAsRoot(real, { sudo = ['sudo', '-n'], docker = 'docker', procDir = '/proc', now = Date.now(), minAgeMs = DEFAULTS.minAgeMs }) {
-  const run = (...a) => execFileSync(sudo[0], [...sudo.slice(1), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = (...a) => execFileSync(sudo[0], [...sudo.slice(1), ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'] });
   if (referencedByProcess(real, procDir, undefined) !== false) throw new Error('used by a process of another user, or not checkable');
   let mounts = '';
   try { mounts = readFileSync(path.join(procDir, 'self', 'mountinfo'), 'utf8'); } catch { throw new Error('mounts cannot be checked'); }
   if (mounts.split('\n').some((l) => l.split(' ')[4] === real || l.split(' ')[4]?.startsWith(real + '/'))) throw new Error('something is mounted inside');
   // As ourselves, another user's cwd and open files are unreadable, so root looks.
-  let links;
-  try { links = run('find', procDir, '-maxdepth', '3', '(', '-lname', real, '-o', '-lname', `${real}/*`, ')'); }
-  catch (err) {
-    // Processes end while find walks /proc; anything else means it did not look.
-    if (err.status !== 1 || String(err.stderr).split('\n').some((l) => l && !l.includes('No such file'))) throw err;
-    links = err.stdout;
+  // Only each process's links, not all of /proc: parts of it (tty/driver) are
+  // closed even to root inside a container, and the scan then always failed.
+  const starts = readdirSync(procDir).filter((p) => /^\d+$/.test(p)).flatMap((p) => ['cwd', 'exe', 'fd'].map((f) => path.join(procDir, p, f)));
+  let links = '';
+  if (starts.length) {
+    try { links = run('find', ...starts, '-maxdepth', '1', '(', '-lname', real, '-o', '-lname', `${real}/*`, ')'); }
+    catch (err) {
+      // Processes end while find reads them; anything else means it did not look.
+      if (err.status !== 1 || String(err.stderr).split('\n').some((l) => l && !l.includes('No such file'))) throw err;
+      links = err.stdout;
+    }
   }
   if (links.trim()) throw new Error(`open in a process: ${links.trim().split('\n')[0]}`);
   // A container's bind mount is not in our mount table. Stopped ones count too.
