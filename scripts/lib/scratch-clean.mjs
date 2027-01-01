@@ -10,6 +10,7 @@
 // all of them are kept, so the rule errs towards keeping.
 import { readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, realpathSync, existsSync, chmodSync } from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 export const DEFAULTS = {
   // A session that was cleared or resumed may own a folder born after its start, which the
@@ -169,12 +170,40 @@ export function plan({ root, sessionsDir, now = Date.now(), procDir = '/proc', u
 // and rmSync then fails with EACCES halfway, leaving a half-deleted folder
 // whose fresh mtime keeps it for another 3 days. Owner-write is restored on
 // the directories of the one tree being deleted, never following symlinks.
-function makeWritable(dir) {
+export function makeWritable(dir) {
   let st;
   try { st = lstatSync(dir); } catch { return; }
   if (!st.isDirectory()) return;
   try { chmodSync(dir, st.mode | 0o700); } catch { return; }
   for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) makeWritable(path.join(dir, e.name));
+}
+
+// A folder holding directories of another user (a Go cache written by root, a
+// web server's www-data site folders) cannot be emptied or even read by us, and
+// the daily run failed on two of them every day (#89).
+function hasForeignDirs(dir, uid) {
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    if (uid !== undefined && lstatSync(d).uid !== uid) return true;
+    for (const e of readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) stack.push(path.join(d, e.name));
+  }
+  return false;
+}
+
+// Deletes such a folder as root (`sudo -n`, never a password prompt). `plan`
+// could not look inside, and could not see what other users' processes use, so
+// both are checked again with what root and /proc can tell, before anything is
+// deleted: a partial delete would leave fresh timestamps behind.
+function removeAsRoot(real, { sudo = ['sudo', '-n'], procDir = '/proc', now = Date.now(), minAgeMs = DEFAULTS.minAgeMs }) {
+  const run = (...a) => execFileSync(sudo[0], [...sudo.slice(1), ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (referencedByProcess(real, procDir, undefined) !== false) throw new Error('used by a process of another user, or not checkable');
+  let mounts = '';
+  try { mounts = readFileSync(path.join(procDir, 'self', 'mountinfo'), 'utf8'); } catch { throw new Error('mounts cannot be checked'); }
+  if (mounts.split('\n').some((l) => l.split(' ')[4]?.startsWith(real + '/'))) throw new Error('something is mounted inside');
+  const recent = run('find', real, '-newermt', `@${Math.floor((now - minAgeMs) / 1000)}`, '-print', '-quit');
+  if (recent.trim()) throw new Error(`changed recently inside: ${recent.trim()}`);
+  run('rm', '-rf', '--one-file-system', '--', real);
 }
 
 // Deletes the folders `plan` marked as not kept. Each is re-checked right before
@@ -192,11 +221,16 @@ export function apply(result, ctx) {
       const real = realpathSync(it.path);
       if (path.dirname(real) !== rootReal || !ID.test(path.basename(real))) throw new Error('outside the scratchpad root');
       if (referencedByProcess(real, ctx?.procDir, ctx?.uid) !== false) throw new Error('now in use or not checkable');
-      try { rmSync(real, { recursive: true, force: false }); }
-      catch (err) {
-        if (!['EACCES', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err; // macOS reports ENOTEMPTY when a child could not be unlinked
-        makeWritable(real);
-        rmSync(real, { recursive: true, force: false });
+      let foreign;
+      try { foreign = hasForeignDirs(real, ctx?.uid); } catch (err) { if (!['EACCES', 'EPERM'].includes(err.code)) throw err; foreign = true; }
+      if (foreign) removeAsRoot(real, ctx ?? {});
+      else {
+        try { rmSync(real, { recursive: true, force: false }); }
+        catch (err) {
+          if (!['EACCES', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err; // macOS reports ENOTEMPTY when a child could not be unlinked
+          makeWritable(real);
+          rmSync(real, { recursive: true, force: false });
+        }
       }
       removed.push(it);
     } catch (err) {

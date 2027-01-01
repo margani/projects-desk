@@ -5,10 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, realpathSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, mkdirSync, realpathSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const RC = fileURLToPath(new URL('../scripts/rc.sh', import.meta.url));
 // rc.sh also runs on a Mac over ssh, whose bash 3.2 and BSD tools differ. CI is
@@ -26,7 +26,7 @@ const ESC = '\x1b';
 //   file name to create in it).
 function rc(snippet, { screen = '', sessions = {}, folders = {}, windows = ['demo'], env = {} } = {}) {
   // Resolved: macOS's temp folder is a symlink, and rc.sh reads `pwd -P`.
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rc-test-')));
+  const dir = realpathSync(tempDirSync('rc-test-'));
   const work = join(dir, 'work');
   for (const d of ['bin', 'sessions', 'status', 'projects', 'work']) mkdirSync(join(dir, d));
   writeFileSync(join(dir, 'screen'), screen);
@@ -165,7 +165,7 @@ test('rc.sh: a project has a status file or earlier conversations; open also tak
 // cached tokens on every turn, so a project now opens a fresh conversation;
 // its CLAUDE.md, memory and status file give it context.
 test('rc-session.sh: starts a new conversation unless RC_RESUME=1 asks to resume the last one', () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rc-fresh-')));
+  const dir = realpathSync(tempDirSync('rc-fresh-'));
   const work = join(dir, 'work');
   mkdirSync(work);
   const t = join(dir, 'projects', work.replace(/[^A-Za-z0-9]/g, '-'));
@@ -186,7 +186,7 @@ test('rc-session.sh: starts a new conversation unless RC_RESUME=1 asks to resume
 // The dangerous-rm confirmation is terminal-only, so a phone session just
 // showed "waiting". Claude Code reads this only from its launch environment.
 test('rc-session.sh: claude starts with the dangerous-rm dialog off, and no bypass variable', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rc-env-'));
+  const dir = tempDirSync('rc-env-');
   writeFileSync(join(dir, 'claude'), '#!/bin/sh\nenv\n');
   chmodSync(join(dir, 'claude'), 0o755);
   const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: dir, RC_RESUME: '', RC_DRY_RUN: '' };
@@ -208,7 +208,7 @@ test('rc.sh: open starts fresh; open --resume passes RC_RESUME=1 to the window',
 // rc.sh itself runs, with a fake ssh that records what it was asked and answers
 // per host from files, and a fake tmux that has no windows (nothing local is open).
 function machines({ config, sshReply = {}, args, env = {}, sshDelay = 0 }) {
-  const dir = mkdtempSync(join(tmpdir(), 'rc-machines-'));
+  const dir = tempDirSync('rc-machines-');
   for (const d of ['bin', 'sessions', 'status', 'work']) mkdirSync(join(dir, d));
   mkdirSync(join(dir, 'work', 'demo'));
   writeFileSync(join(dir, 'work', 'demo', 'CLAUDE.md'), '');
@@ -321,7 +321,7 @@ test('rc.sh: agy missing or signed out fails with a pointer to the README, and n
 });
 
 test('rc.sh: the agy model comes from desk.config.json, none is hard-coded', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rc-agycfg-'));
+  const dir = tempDirSync('rc-agycfg-');
   writeFileSync(join(dir, 'a.json'), JSON.stringify({ agy: { model: 'some-model-id' } }));
   writeFileSync(join(dir, 'b.json'), JSON.stringify({}));
   assert.equal(rc(`CONFIG=${dir}/a.json; agy_model`), 'some-model-id');

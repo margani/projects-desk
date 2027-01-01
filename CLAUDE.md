@@ -61,12 +61,16 @@ node scripts/users-sync.mjs    # read user numbers into D1 now (--dry: print onl
 - `scripts/lib/claude-usage.mjs`, `claude-advice.mjs`: the optional Claude tab.
   The endpoint is undocumented, so every field is optional and a changed shape
   becomes a `problem`.
-- `scripts/clean-scratch.mjs`, `scripts/lib/scratch-clean.mjs`, the
-  `claude-scratch-clean` timer (daily 04:30): deletes old session scratchpads in
-  `/tmp/claude-1000/s`, which exist on `claude` only. The owner approved running
-  this timer on `claude` as an exception on 2026-12-25 (the global rule keeps
-  always-on services on `services`); it covers this timer only. Installed with
+- `scripts/daily-clean.sh`, the `claude-scratch-clean` timer (daily 04:30, on
+  `claude` only), the one cleanup job there: `clean-scratch.mjs`
+  (`lib/scratch-clean.mjs`, old session scratchpads in `/tmp/claude-1000/s`),
+  `clean-tmp.mjs` (`lib/tmp-sweep.mjs`, day-old test and browser folders in
+  `/tmp`) and `disk-cleanup.sh` (caches). The owner approved running this timer
+  on `claude` as an exception on 2026-12-25 (the global rule keeps always-on
+  services on `services`); it covers this timer only. Installed with
   `scripts/install-watcher.sh --with-scratch-clean`, never by default.
+- Tests make temp folders with `tempDirSync()` from `test/helpers/tmp.mjs`, which
+  removes them; a bare `mkdtemp` fails a test (#89).
 - `scripts/rc.sh`, `scripts/rc-session.sh`, `hub/CLAUDE.md`: optional Claude Code
   sessions in tmux.
 - `scripts/stop-gate.mjs`, `scripts/lib/stop-gate.mjs`: optional Claude Code

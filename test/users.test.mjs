@@ -1,12 +1,12 @@
 // Each project's user numbers: config, collection, carry-forward, page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkConfig, collectUsers, carryUsers, checkUsers, renderUsersLine } from '../scripts/lib/users.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ACC = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -93,7 +93,7 @@ const status = (name) => ({
 });
 
 test('users: the numbers show small on the project row and its page, only for projects that have them', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-users-'));
+  const dir = tempDirSync('dash-users-');
   await mkdir(path.join(dir, 'status'));
   for (const name of ['pingly', 'blog']) await writeFile(path.join(dir, 'status', `${name}.json`), JSON.stringify(status(name)));
   const usersFile = path.join(dir, 'users.json');

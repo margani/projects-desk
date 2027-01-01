@@ -289,8 +289,22 @@ when it was created when a live session started (the folder's birth time equals
 the session file's `startedAt`, so weeks-old sessions stay safe), when a file in
 it changed in the last 3 days (`--min-age-days`, at least 1), or when a running process uses
 it. If a rule cannot be checked, the folder stays and the exit code is 2.
-`scripts/install-watcher.sh --with-scratch-clean` runs it with `--apply` daily
-(unit `claude-scratch-clean`); it is never part of the default install.
+`scripts/install-watcher.sh --with-scratch-clean` runs the whole daily cleanup
+(`scripts/daily-clean.sh`, unit `claude-scratch-clean`); it is never part of the
+default install. A scratchpad holding another user's folders (a cache written by
+root, a web server's data) is deleted with `sudo -n`, and only when nothing in
+it changed in 3 days, no process names it and nothing is mounted in it. Without
+passwordless sudo it stays and the run reports it.
+
+The same job also runs:
+
+- `scripts/clean-tmp.mjs` (`--apply`; without it, a dry run): folders in `/tmp`
+  that test runs and headless browsers leave behind, unchanged for a day and not
+  in use. It touches only the names listed in `scripts/lib/tmp-sweep.mjs`.
+- `scripts/disk-cleanup.sh` (`--dry-run` to look first): temporary Chrome and
+  `npx` folders, closed Claude sessions' folders, and, with `sudo -n`, the
+  **Docker build cache older than a day** and the apt cache; also the npm cache.
+  Leave the option off if you want to keep those.
 
 ### Sessions on other computers
 

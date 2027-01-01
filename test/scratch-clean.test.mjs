@@ -4,15 +4,15 @@
 // wrong delete removes a live session's files (#67).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, lutimesSync, rmSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, statSync, existsSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, lutimesSync, readFileSync, rmSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { plan, apply } from '../scripts/lib/scratch-clean.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const DAY = 86400000;
 
 function world() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'scratch-test-')));
+  const dir = realpathSync(tempDirSync('scratch-test-'));
   for (const d of ['root', 'sessions', 'proc']) mkdirSync(join(dir, d));
   const w = { dir, root: join(dir, 'root'), sessionsDir: join(dir, 'sessions'), procDir: join(dir, 'proc'), now: Date.now() };
   // A scratchpad folder with one file, last changed `ageDays` ago.
@@ -218,7 +218,7 @@ test('apply() removes a folder holding read-only directories, such as a Go modul
 test('apply() never changes the mode of a directory a symlink in the folder points to (#76)', { skip: process.getuid?.() === 0 && 'needs permission bits, symlinks and a non-root user' }, () => {
   const w = world();
   const p = w.pad('444444444444');
-  const outside = mkdtempSync(join(tmpdir(), 'scratch-outside-'));
+  const outside = tempDirSync('scratch-outside-');
   const keep = join(outside, 'keep');
   mkdirSync(keep);
   chmodSync(keep, 0o500);
@@ -235,4 +235,40 @@ test('apply() never changes the mode of a directory a symlink in the folder poin
     assert.equal(statSync(outside).mode & 0o777, 0o500);
     assert.equal(statSync(keep).mode & 0o777, 0o500);
   } finally { chmodSync(outside, 0o700); chmodSync(keep, 0o700); }
+});
+
+// Another user's directory cannot be made in a test, so `uid` is set to one that
+// is not ours: every folder then counts as foreign. `sudo` is a fake that logs
+// its arguments and runs them as us.
+function rootWorld(ageDays = 10) {
+  const w = world();
+  w.path = w.pad('111111111111', ageDays);
+  w.result = { root: w.root, items: [{ id: '111111111111', path: w.path, bytes: 0, keep: false }] };
+  mkdirSync(join(w.procDir, 'self')); writeFileSync(join(w.procDir, 'self', 'mountinfo'), '1 2 0:1 / / rw - ext4 /dev/x rw\n');
+  w.log = join(w.dir, 'sudo.log');
+  const sudo = join(w.dir, 'sudo');
+  writeFileSync(sudo, `#!/bin/sh\necho "$*" >> "${w.log}"\nexec "$@"\n`); chmodSync(sudo, 0o755);
+  w.ctx = { procDir: w.procDir, uid: process.getuid() + 1, sudo: [sudo] };
+  return w;
+}
+const linuxOnly = { skip: process.platform !== 'linux' && 'uses GNU find and rm' };
+
+test('a folder with another user\'s directories is removed as root (#89)', linuxOnly, () => {
+  const w = rootWorld();
+  const out = apply(w.result, w.ctx);
+  assert.equal(out.failed.length, 0, JSON.stringify(out.failed));
+  assert.equal(existsSync(w.path), false);
+  assert.match(readFileSync(w.log, 'utf8'), /^rm -rf --one-file-system -- .*111111111111$/m);
+});
+
+test('it is not removed as root when something inside changed recently, a process of any user names it, or something is mounted in it (#89)', linuxOnly, () => {
+  const recent = rootWorld(1);
+  assert.match(apply(recent.result, recent.ctx).failed[0].error, /changed recently/);
+  const used = rootWorld();
+  mkdirSync(join(used.procDir, '5')); writeFileSync(join(used.procDir, '5', 'cmdline'), `server\0${used.path}/data\0`);
+  assert.match(apply(used.result, used.ctx).failed[0].error, /another user/);
+  const mounted = rootWorld();
+  writeFileSync(join(mounted.procDir, 'self', 'mountinfo'), `1 2 0:1 / ${mounted.path}/scratchpad/m rw - ext4 /dev/x rw\n`);
+  assert.match(apply(mounted.result, mounted.ctx).failed[0].error, /mounted/);
+  for (const w of [recent, used, mounted]) assert.equal(existsSync(w.path), true);
 });

@@ -1,14 +1,14 @@
 // Pulling status files from other machines: a fake `run` stands in for ssh.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, utimesSync, readdirSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, existsSync, utimesSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pullRemoteStatus, remoteMachines, parseRemote, remoteCommand } from '../scripts/lib/remote-status.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const config = { machines: { laptop: { ssh: 'laptop-alias', projects_dir: 'work' } } };
 const remoteOut = (files) => files.map(([p, mtime, text]) => `@@FILE ${p} ${mtime}\n${text}\n@@END\n`).join('');
-const folder = () => mkdtempSync(join(tmpdir(), 'remote-status-'));
+const folder = () => tempDirSync('remote-status-');
 const ok = (stdout) => async () => ({ code: 0, stdout, stderr: '' });
 
 test('remote status: every configured remote machine is read, not the local one, and no project map is needed', () => {
@@ -95,14 +95,13 @@ test('remote status: machines are asked in parallel, so two that are off cost on
 // error: every sync reported a Mac with no status file yet as failed (#56).
 test('the remote command works in sh and zsh, with and without status files', async (t) => {
   const { execFileSync, spawnSync } = await import('node:child_process');
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const shells = ['sh', 'zsh'].filter((s) => !spawnSync(s, ['-c', 'true']).error);
   if (!shells.includes('zsh')) t.diagnostic('zsh is not installed: only sh was checked');
   assert.ok(shells.length > 0);
   for (const shell of shells) {
-    const home = mkdtempSync(join(tmpdir(), 'remote-cmd-'));
+    const home = tempDirSync('remote-cmd-');
     // -f: no startup files, so the owner's zsh options cannot change the result.
     const run = () => execFileSync(shell, [...(shell === 'zsh' ? ['-f'] : []), '-c', remoteCommand('my-projects')], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
     assert.equal(run(), '', `${shell}: no status folder`);

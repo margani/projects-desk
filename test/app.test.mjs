@@ -1,10 +1,10 @@
 // Installable app, views and a page per project.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const status = (project, health = 'ok') => ({
   schema_version: 2,
@@ -24,7 +24,7 @@ const status = (project, health = 'ok') => ({
 });
 
 async function buildFor(files) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-app-'));
+  const dir = tempDirSync('dash-app-');
   await mkdir(path.join(dir, 'status'));
   for (const s of files) await writeFile(path.join(dir, 'status', `${s.project}.json`), JSON.stringify(s));
   await build({ statusDir: path.join(dir, 'status'), outDir: path.join(dir, 'dist'), log: () => {} });
@@ -79,7 +79,7 @@ test('one view per tab, and a page per project that the list links to', async ()
 });
 
 test('the Claude tab exists only when a Claude reading does', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-claude-'));
+  const dir = tempDirSync('dash-claude-');
   await mkdir(path.join(dir, 'status'));
   await writeFile(path.join(dir, 'status/a.json'), JSON.stringify(status('a')));
   const claudeFile = path.join(dir, 'claude.json');

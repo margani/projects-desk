@@ -1,12 +1,12 @@
 // Deploys run on Cloudflare Workers Builds, not GitHub Actions.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkHosts, deploy } from '../scripts/lib/deploy.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -55,7 +55,7 @@ test('Workers Builds still deploys through scripts/deploy.sh, with the same refu
 });
 
 test('custom-domains.mjs lists every custom domain, and only those', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'deploy-domains-'));
+  const dir = tempDirSync('deploy-domains-');
   const file = path.join(dir, 'wrangler.jsonc');
   await writeFile(file, JSON.stringify({ routes: [{ pattern: 'a.example.dev', custom_domain: true }, { pattern: 'b.example.dev', custom_domain: true }, { pattern: 'c.example.dev/*', zone_name: 'example.dev' }] }));
   const r = spawnSync(process.execPath, [path.join(root, 'scripts/custom-domains.mjs'), file], { encoding: 'utf8' });
@@ -107,7 +107,7 @@ test('the deploy waits up to 10 minutes for a new custom domain to connect', asy
 });
 
 async function deployRun(options = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'deploy-run-'));
+  const dir = tempDirSync('deploy-run-');
   await mkdir(path.join(dir, 'dist'));
   if (options.built !== false) await writeFile(path.join(dir, 'dist/inline.mjs'), '');
   const ran = [];

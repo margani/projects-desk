@@ -5,11 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 // `npm run ci` itself takes the heavy-job lock through the shims. Inherited, the
 // marker makes heavy.sh skip the lock, and four tests here failed (#83).
@@ -20,7 +20,7 @@ const SCRIPTS = fileURLToPath(new URL('../scripts/', import.meta.url));
 // tests that need a real lock cannot run there.
 const hasFlock = spawnSync('sh', ['-c', 'command -v flock']).status === 0;
 const needsFlock = { skip: !hasFlock && 'needs flock' };
-const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'limits-test-')));
+const tmp = () => realpathSync(tempDirSync('limits-test-'));
 const exe = (path, body) => { writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); };
 const sh = (script, env = {}) => spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, ...env } });
 const wait = (child) => new Promise((resolve) => { let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; }); child.on('close', (code) => resolve({ code, out })); });

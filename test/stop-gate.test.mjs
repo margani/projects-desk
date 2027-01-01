@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findRepos, isClosing, runGate } from '../scripts/lib/stop-gate.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const CLOSING = 'All merged.\n\nTask done; start the next one in a fresh session (/clear).';
-const temp = () => mkdtempSync(join(tmpdir(), 'stop-gate-'));
+const temp = () => tempDirSync('stop-gate-');
 
 function checkout(dir, remote) {
   mkdirSync(dir, { recursive: true });

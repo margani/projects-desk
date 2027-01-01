@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { summarise, collectAccount } from '../scripts/lib/github-usage.mjs';
 import { renderUsage, renderUsageAlert, level } from '../scripts/lib/usage-render.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 // The shape GitHub's billing usage summary returned for acme-org on 2026-10-18.
 const items = [
@@ -84,7 +84,7 @@ test('usage: levels, flags and the Overview line only when something is close', 
 });
 
 test('usage: the build shows it on Builds and survives a missing or broken file', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-usage-'));
+  const dir = tempDirSync('dash-usage-');
   await mkdir(path.join(dir, 'status'));
   const file = path.join(dir, 'github.json');
   const run = async (name) => {
