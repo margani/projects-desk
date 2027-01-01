@@ -1,10 +1,10 @@
 // Totals row: open issues, closed issues, the owner's tasks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const status = (project, open_issues, tasks = 0) => ({
   schema_version: 2,
@@ -24,7 +24,7 @@ const status = (project, open_issues, tasks = 0) => ({
 });
 
 async function pageFor(files) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-total-'));
+  const dir = tempDirSync('dash-total-');
   await mkdir(path.join(dir, 'status'));
   for (const s of files) await writeFile(path.join(dir, 'status', `${s.project}.json`), JSON.stringify(s));
   await build({ statusDir: path.join(dir, 'status'), outDir: path.join(dir, 'dist'), log: () => {} });
@@ -32,7 +32,7 @@ async function pageFor(files) {
 }
 
 async function headerFor(files) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-total-'));
+  const dir = tempDirSync('dash-total-');
   await mkdir(path.join(dir, 'status'));
   for (const s of files) await writeFile(path.join(dir, 'status', `${s.project}.json`), JSON.stringify(s));
   const { entries } = await build({ statusDir: path.join(dir, 'status'), outDir: path.join(dir, 'dist'), log: () => {} });

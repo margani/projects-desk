@@ -1,15 +1,15 @@
 // install-watcher.sh --only-users / --skip-users (#39): systemctl and friends are shims.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, chmodSync, existsSync, readFileSync, mkdirSync, cpSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, chmodSync, existsSync, readFileSync, mkdirSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const realScripts = new URL('../scripts', import.meta.url).pathname;
 
 function run(args) {
-  const home = mkdtempSync(join(tmpdir(), 'iw-'));
+  const home = tempDirSync('iw-');
   const bin = join(home, 'bin');
   mkdirSync(bin);
   // A throwaway checkout: the script refuses to run without desk.config.json, which CI does not have.

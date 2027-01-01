@@ -10,6 +10,7 @@
 // all of them are kept, so the rule errs towards keeping.
 import { readdirSync, readFileSync, lstatSync, readlinkSync, rmSync, realpathSync, existsSync, chmodSync } from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 export const DEFAULTS = {
   // A session that was cleared or resumed may own a folder born after its start, which the
@@ -169,12 +170,62 @@ export function plan({ root, sessionsDir, now = Date.now(), procDir = '/proc', u
 // and rmSync then fails with EACCES halfway, leaving a half-deleted folder
 // whose fresh mtime keeps it for another 3 days. Owner-write is restored on
 // the directories of the one tree being deleted, never following symlinks.
-function makeWritable(dir) {
+export function makeWritable(dir) {
   let st;
   try { st = lstatSync(dir); } catch { return; }
   if (!st.isDirectory()) return;
   try { chmodSync(dir, st.mode | 0o700); } catch { return; }
   for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) makeWritable(path.join(dir, e.name));
+}
+
+// A folder holding directories of another user (a Go cache written by root, a
+// web server's www-data site folders) cannot be emptied or even read by us, and
+// the daily run failed on two of them every day (#89).
+function hasForeignDirs(dir, uid) {
+  const stack = [dir];
+  while (stack.length) {
+    const d = stack.pop();
+    if (uid !== undefined && lstatSync(d).uid !== uid) return true;
+    for (const e of readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) stack.push(path.join(d, e.name));
+  }
+  return false;
+}
+
+// Deletes such a folder as root (`sudo -n`, never a password prompt). `plan`
+// could not look inside, and could not see what other users' processes use, so
+// both are checked again with what root and /proc can tell, before anything is
+// deleted: a partial delete would leave fresh timestamps behind.
+function removeAsRoot(real, { sudo = ['sudo', '-n'], docker = 'docker', procDir = '/proc', now = Date.now(), minAgeMs = DEFAULTS.minAgeMs }) {
+  const run = (...a) => execFileSync(sudo[0], [...sudo.slice(1), ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (referencedByProcess(real, procDir, undefined) !== false) throw new Error('used by a process of another user, or not checkable');
+  let mounts = '';
+  try { mounts = readFileSync(path.join(procDir, 'self', 'mountinfo'), 'utf8'); } catch { throw new Error('mounts cannot be checked'); }
+  if (mounts.split('\n').some((l) => l.split(' ')[4] === real || l.split(' ')[4]?.startsWith(real + '/'))) throw new Error('something is mounted inside');
+  // As ourselves, another user's cwd and open files are unreadable, so root looks.
+  // Only each process's links, not all of /proc: parts of it (tty/driver) are
+  // closed even to root inside a container, and the scan then always failed.
+  const starts = readdirSync(procDir).filter((p) => /^\d+$/.test(p)).flatMap((p) => ['cwd', 'exe', 'fd'].map((f) => path.join(procDir, p, f)));
+  let links = '';
+  if (starts.length) {
+    try { links = run('find', ...starts, '-maxdepth', '1', '(', '-lname', real, '-o', '-lname', `${real}/*`, ')'); }
+    catch (err) {
+      // Processes end while find reads them; anything else means it did not look.
+      if (err.status !== 1 || String(err.stderr).split('\n').some((l) => l && !l.includes('No such file'))) throw err;
+      links = err.stdout;
+    }
+  }
+  if (links.trim()) throw new Error(`open in a process: ${links.trim().split('\n')[0]}`);
+  // A container's bind mount is not in our mount table. Stopped ones count too.
+  let hasDocker = true;
+  try { execFileSync(docker, ['--version'], { stdio: 'ignore' }); } catch (err) { if (err.code !== 'ENOENT') throw err; hasDocker = false; }
+  if (hasDocker) {
+    const ids = run(docker, 'ps', '-aq').split('\n').filter(Boolean);
+    const sources = ids.length ? run(docker, 'inspect', '-f', '{{range .Mounts}}{{println .Source}}{{end}}', ...ids).split('\n') : [];
+    if (sources.some((m) => m === real || m.startsWith(real + '/'))) throw new Error('a container mounts something inside');
+  }
+  const recent = run('find', real, '-newermt', `@${Math.floor((now - minAgeMs) / 1000)}`, '-print', '-quit');
+  if (recent.trim()) throw new Error(`changed recently inside: ${recent.trim()}`);
+  run('rm', '-rf', '--one-file-system', '--', real);
 }
 
 // Deletes the folders `plan` marked as not kept. Each is re-checked right before
@@ -192,11 +243,16 @@ export function apply(result, ctx) {
       const real = realpathSync(it.path);
       if (path.dirname(real) !== rootReal || !ID.test(path.basename(real))) throw new Error('outside the scratchpad root');
       if (referencedByProcess(real, ctx?.procDir, ctx?.uid) !== false) throw new Error('now in use or not checkable');
-      try { rmSync(real, { recursive: true, force: false }); }
-      catch (err) {
-        if (!['EACCES', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err; // macOS reports ENOTEMPTY when a child could not be unlinked
-        makeWritable(real);
-        rmSync(real, { recursive: true, force: false });
+      let foreign;
+      try { foreign = hasForeignDirs(real, ctx?.uid); } catch (err) { if (!['EACCES', 'EPERM'].includes(err.code)) throw err; foreign = true; }
+      if (foreign) removeAsRoot(real, ctx ?? {});
+      else {
+        try { rmSync(real, { recursive: true, force: false }); }
+        catch (err) {
+          if (!['EACCES', 'EPERM', 'ENOTEMPTY'].includes(err.code)) throw err; // macOS reports ENOTEMPTY when a child could not be unlinked
+          makeWritable(real);
+          rmSync(real, { recursive: true, force: false });
+        }
       }
       removed.push(it);
     } catch (err) {

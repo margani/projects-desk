@@ -1,6 +1,6 @@
 # Installed by scripts/install-watcher.sh --with-scratch-clean.
 [Unit]
-Description=Delete old Claude Code session scratchpads daily
+Description=Daily cleanup of scratchpads, /tmp leftovers and caches
 
 [Timer]
 OnCalendar=*-*-* 04:30:00

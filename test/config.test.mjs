@@ -1,12 +1,13 @@
 // Everything that differs between installations comes from files git ignores.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { checkDeskConfig, loadDeskConfig, readOptionalConfig, renderWrangler, root } from '../scripts/lib/config.mjs';
 import { cfapi as runCfapi, saveToken } from '../bin/cfapi.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const good = {
   worker_name: 'desk-test',
@@ -36,7 +37,7 @@ test('config: the Claude reading is off unless the config says true', () => {
 });
 
 test('config: a missing file says what to do, and a bad one what is wrong', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'desk-config-'));
+  const dir = tempDirSync('desk-config-');
   assert.throws(() => loadDeskConfig({ env: {}, file: path.join(dir, 'none.json') }), /copy desk\.config\.example\.json/);
   assert.throws(() => loadDeskConfig({ env: envOf({ ...good, domains: [] }) }), /desk\.config\.json: domains must name/);
   const file = path.join(dir, 'desk.config.json');
@@ -61,7 +62,7 @@ test('config: write-wrangler stops with exit 2 on a bad config', () => {
 });
 
 test('config: a collector without its file gets the fallback; a broken file is an error', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'desk-optional-'));
+  const dir = tempDirSync('desk-optional-');
   assert.deepEqual(readOptionalConfig('x.json', { sources: [] }, { dir }), { sources: [] });
   await writeFile(path.join(dir, 'y.json'), '{');
   assert.throws(() => readOptionalConfig('y.json', {}, { dir }), /y\.json/);
@@ -79,7 +80,7 @@ test('config: private settings are ignored by git and only their examples are tr
 
 /** bin/cfapi with a stand-in curl that records what it was given. */
 async function cfapi(args, { token = 'test-token-value', answer = '{"success":true}', fails = null } = {}) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'desk-cfapi-'));
+  const dir = tempDirSync('desk-cfapi-');
   await mkdir(path.join(dir, 'config/cloudflare'), { recursive: true });
   if (token) await writeFile(path.join(dir, 'config/cloudflare/read.token'), token);
   const calls = [];
@@ -131,7 +132,7 @@ test('cfapi: the bash command still works for anything that calls bin/cfapi', ()
 });
 
 test('cfapi: --edit takes the edit token, and the body and headers callers use arrive', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'desk-cfapi-'));
+  const dir = tempDirSync('desk-cfapi-');
   await mkdir(path.join(dir, 'cloudflare'));
   await writeFile(path.join(dir, 'cloudflare/edit.token'), 'edit-value\n');
   const body = path.join(dir, 'body.json');
@@ -158,7 +159,7 @@ test('cfapi: no network is exit 1, with a line the status publish can quote', as
 });
 
 test('cfapi --save: stores the token privately and never prints it', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'desk-cfapi-'));
+  const dir = tempDirSync('desk-cfapi-');
   let out = '';
   const io = { env: { XDG_CONFIG_HOME: dir }, stdout: { write: (t) => { out += t; } }, stderr: { write: (t) => { out += t; } } };
   assert.equal(saveToken('edit', '  secret-value\r\n', io), 0);

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, appendFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeLimits, fetchLimits, scanTranscripts, summariseUse, weeklyPace, buildClaudeUsage, priceOf, weigh, planName, projectOf } from '../scripts/lib/claude-usage.mjs';
 import { renderClaude, renderClaudeAlert } from '../scripts/lib/claude-render.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 // The shape the usage endpoint answered on 2026-11-04 (trimmed to what is read).
 const answer = (weekly = 33, session = 12) => ({
@@ -44,7 +44,7 @@ test('claude: the endpoint answer becomes session, weekly, per-model limits and 
 });
 
 test('claude: the login token goes only into the request, never into the result', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'claude-cred-'));
+  const dir = tempDirSync('claude-cred-');
   const credentialsFile = path.join(dir, 'c.json');
   const token = 'sk-ant-oat01-dummy-token-for-tests';
   await writeFile(credentialsFile, JSON.stringify({ claudeAiOauth: { accessToken: token, expiresAt: now + 3600e3, subscriptionType: 'max', rateLimitTier: 'default_claude_max_5x' } }));
@@ -66,7 +66,7 @@ test('claude: the login token goes only into the request, never into the result'
 });
 
 test('claude: a network failure names its cause, not only "fetch failed" (#23)', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'claude-cause-'));
+  const dir = tempDirSync('claude-cause-');
   const credentialsFile = path.join(dir, 'c.json');
   await writeFile(credentialsFile, JSON.stringify({ claudeAiOauth: { accessToken: 'tok', expiresAt: Date.now() + 3600e3 } }));
   const failing = async () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('getaddrinfo ENOTFOUND api.anthropic.com'), { code: 'ENOTFOUND' }) }); };
@@ -78,7 +78,7 @@ const line = (o) => JSON.stringify(o) + '\n';
 const reply = (id, model, cwd, ts, usage) => line({ type: 'assistant', timestamp: ts, cwd, message: { id, model, usage } });
 
 test('claude: transcripts are read once, one line per request, by project and model', async () => {
-  const home = await mkdtemp(path.join(tmpdir(), 'claude-home-'));
+  const home = tempDirSync('claude-home-');
   const dir = path.join(home, '.claude/projects');
   await mkdir(path.join(dir, 'a/s1/subagents'), { recursive: true });
   // A sibling worktree counts as its repository.
@@ -184,7 +184,7 @@ test('claude: the footer shows the exact time of the reading next to the relativ
 });
 
 test('claude: build puts the panel on its own tab and the line on the Overview', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'claude-build-'));
+  const dir = tempDirSync('claude-build-');
   await mkdir(path.join(dir, 'status'));
   const claudeFile = path.join(dir, 'claude.json');
   await writeFile(claudeFile, JSON.stringify(usageAt(33)));
@@ -205,7 +205,7 @@ test('claude: build puts the panel on its own tab and the line on the Overview',
 });
 
 test('claude: the scan records subagent spend, coordination calls and context, and re-reads an old state', async () => {
-  const home = await mkdtemp(path.join(tmpdir(), 'claude-nature-'));
+  const home = tempDirSync('claude-nature-');
   const dir = path.join(home, '.claude/projects');
   await mkdir(path.join(dir, 'h/s/subagents'), { recursive: true });
   const cwd = `${home}/projects/personal/hub`;
@@ -283,7 +283,7 @@ test('claude: suggestions follow how a project worked, with the setting and the 
 test('claude: a suggestion already in the project settings is listed as set, with the use since', async () => {
   const { adviseProjects } = await import('../scripts/lib/claude-advice.mjs');
   const { readModelSettings, useSince } = await import('../scripts/lib/claude-usage.mjs');
-  const home = await mkdtemp(path.join(tmpdir(), 'claude-settings-'));
+  const home = tempDirSync('claude-settings-');
   const put = async (rel, body) => { await mkdir(path.dirname(path.join(home, rel)), { recursive: true }); await writeFile(path.join(home, rel), JSON.stringify(body)); };
   await put('projects/personal/ops/.claude/settings.local.json', { model: 'sonnet' });
   await put('projects/personal/quill/.claude/settings.json', { model: 'opus' });
@@ -352,7 +352,7 @@ test('claude: Fresh sessions lists only a conversation open now and long now', a
 
 test('claude: the open conversation is the newest transcript since its live session started', async () => {
   const { openConversations } = await import('../scripts/lib/claude-usage.mjs');
-  const home = await mkdtemp(path.join(tmpdir(), 'claude-open-'));
+  const home = tempDirSync('claude-open-');
   const dir = path.join(home, '.claude/projects');
   const sessions = path.join(home, '.claude/sessions');
   const proc = path.join(home, 'proc');
@@ -396,7 +396,7 @@ test('claude: the open conversation is the newest transcript since its live sess
 // A project moved to Opus, and the week still read "Opus 5.5 · Fable 5.1".
 test('claude: the week by project says which model an open conversation runs now', async () => {
   const { openConversations } = await import('../scripts/lib/claude-usage.mjs');
-  const home = await mkdtemp(path.join(tmpdir(), 'claude-now-'));
+  const home = tempDirSync('claude-now-');
   const dir = path.join(home, '.claude/projects');
   const sessions = path.join(home, '.claude/sessions');
   const proc = path.join(home, 'proc');
@@ -421,7 +421,7 @@ test('claude: the week by project says which model an open conversation runs now
 
 test('claude: a user-level ~/.claude/settings.json applies to every project, and a project overrides it (#13)', async () => {
   const { readModelSettings } = await import('../scripts/lib/claude-usage.mjs');
-  const home = await mkdtemp(path.join(tmpdir(), 'claude-user-settings-'));
+  const home = tempDirSync('claude-user-settings-');
   const put = async (rel, body) => { await mkdir(path.dirname(path.join(home, rel)), { recursive: true }); await writeFile(path.join(home, rel), JSON.stringify(body)); };
   await put('.claude/settings.json', { env: { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' } });
   await put('projects/personal/plain/.claude/settings.local.json', { permissions: {} });

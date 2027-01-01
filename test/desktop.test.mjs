@@ -1,11 +1,11 @@
 // The Desktop: the first page, an icon per app, windows for apps that allow framing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from '../scripts/build.mjs';
 import { appList, frameVerdict, iconFromHtml, probeApp, checkApps } from '../scripts/lib/apps.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const status = (project, production) => ({
   schema_version: 2, project, repo_url: `https://github.com/o/${project}`,
@@ -16,7 +16,7 @@ const status = (project, production) => ({
 const ok = (d) => ({ ok: true, name: d.project, data: d });
 
 async function buildFor(files, apps) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-desk-'));
+  const dir = tempDirSync('dash-desk-');
   await mkdir(path.join(dir, 'status'));
   for (const s of files) await writeFile(path.join(dir, 'status', `${s.project}.json`), JSON.stringify(s));
   const appsFile = path.join(dir, 'apps.json');

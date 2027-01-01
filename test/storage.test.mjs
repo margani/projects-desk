@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { run, parseDf, laptopRows, remoteDfRows, rcloneRow, d1Row, r2Row, d1Plan, collectStorage, carryForward, explain, CF_RETRY, D1_LIMITS } from '../scripts/lib/storage-usage.mjs';
 import { renderStorage, renderStorageAlert, storageLevel, bytes } from '../scripts/lib/storage-render.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 // Recorded on 2026-10-20: `df -B1 --output=source,fstype,size,used,avail,target`
 // on the laptop, with the rclone mounts under ~/mnt that must not count twice.
@@ -351,7 +351,7 @@ test('storage: bars turn amber at 80% and red at 90%; a failed row shows its pro
 });
 
 test('storage: the build renders usage/storage.json on its own tab, and a broken file never fails it', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'storage-'));
+  const dir = tempDirSync('storage-');
   const statusDir = path.join(dir, 'status');
   await mkdir(statusDir);
   await writeFile(path.join(statusDir, 'demo.json'), JSON.stringify({ schema_version: 5, project: 'demo', health: 'ok', last_updated: '2026-10-20T10:00:00Z' }));

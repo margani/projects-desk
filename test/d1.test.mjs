@@ -2,8 +2,7 @@
 // laptop keeps D1 in step with status/*.json.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, readdir, access } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +10,7 @@ import { createWorker } from '../scripts/lib/worker.mjs';
 import { query, planSync, sha256, usageStatement } from '../scripts/lib/d1.mjs';
 import { renderWrangler } from '../scripts/lib/config.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const D1 = { account: 'a'.repeat(32), database: '11111111-1111-4111-8111-111111111111', name: 'desk-test' };
@@ -146,7 +146,7 @@ test('deploy: the Worker binds the same database the laptop writes, and the buil
   assert.equal(cfg.preview_urls, false);
 
   // Workers Builds has no status/ folder: app files and inline.mjs only.
-  const dir = await mkdtemp(path.join(tmpdir(), 'd1-build-'));
+  const dir = tempDirSync('d1-build-');
   const out = path.join(dir, 'dist');
   const log = [];
   await build({ statusDir: path.join(dir, 'status'), outDir: out, log: (l) => log.push(l) });

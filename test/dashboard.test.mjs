@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, readdir, cp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, readFile, readdir, cp } from 'node:fs/promises';
 import path from 'node:path';
 import { CURRENT_SCHEMA_VERSION, loadStatus, validateStatus } from '../scripts/lib/schema.mjs';
 import { linkRefs, relativeTime, sortEntries } from '../scripts/lib/render.mjs';
@@ -9,6 +8,7 @@ import { build } from '../scripts/build.mjs';
 import { checkStatusDir } from '../scripts/check-status.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const valid = () => ({
   schema_version: 1,
@@ -27,7 +27,7 @@ const valid = () => ({
 });
 
 test('an invalid status file is reported, not a failure', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-check-'));
+  const dir = tempDirSync('dash-check-');
   await writeFile(path.join(dir, 'demo.json'), JSON.stringify(valid()));
   await writeFile(path.join(dir, 'busy.json'), JSON.stringify({ ...valid(), project: 'busy', next_steps: Array.from({ length: 11 }, (_, i) => `step ${i + 1}`) }));
   const { checked, invalid } = await checkStatusDir(dir);
@@ -99,7 +99,7 @@ test('relative time', () => {
 });
 
 test('build survives broken files, escapes HTML, hides nulls', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-'));
+  const dir = tempDirSync('dash-');
   // Only the files written here: the real status folder is other sessions'
   // data and must not decide whether this test passes.
   const status = path.join(dir, 'status');
@@ -124,7 +124,7 @@ test('build survives broken files, escapes HTML, hides nulls', async () => {
 });
 
 test('version id: in the page and version.json, stable on rebuild, changes with content', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-ver-'));
+  const dir = tempDirSync('dash-ver-');
   const status = path.join(dir, 'status');
   const out = path.join(dir, 'dist');
   // Its own fixture: an installation's real status/ can already hold a demo.json.
@@ -162,7 +162,7 @@ test('linkRefs: #N and owner/repo#N become GitHub links, everything else is esca
 });
 
 test('a build reads the usage files beside its status folder, never an installation\'s real ones', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-'));
+  const dir = tempDirSync('dash-');
   await mkdir(path.join(dir, 'status'), { recursive: true });
   await mkdir(path.join(dir, 'usage'), { recursive: true });
   await writeFile(path.join(dir, 'status/base.json'), JSON.stringify(valid()));

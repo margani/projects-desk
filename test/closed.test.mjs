@@ -1,11 +1,11 @@
 // Schema v3: closed_issues, summed in the header and shown per project.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CURRENT_SCHEMA_VERSION, loadStatus, validateStatus } from '../scripts/lib/schema.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const v2 = (project = 'demo', open_issues = 2) => ({
   schema_version: 2,
@@ -44,7 +44,7 @@ test('v2 still renders, marked outdated; a newer version is unknown', () => {
 });
 
 async function page(files) {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-closed-'));
+  const dir = tempDirSync('dash-closed-');
   await mkdir(path.join(dir, 'status'));
   for (const s of files) await writeFile(path.join(dir, 'status', `${s.project}.json`), JSON.stringify(s));
   const { entries } = await build({ statusDir: path.join(dir, 'status'), outDir: path.join(dir, 'dist'), log: () => {} });

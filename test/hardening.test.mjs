@@ -5,11 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, utimesSync, chmodSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, utimesSync, chmodSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { probeApp, collectApps, iconFromHtml, PROBE_CONCURRENCY, settleLimited } from '../scripts/lib/apps.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // These run the systemd and tmux scripts, which only exist for Linux.
@@ -78,7 +78,7 @@ test('app probe: icon parsing stays fast on a page made of unclosed link tags', 
 });
 
 function publishFixture(mtimeOffset) {
-  const dir = mkdtempSync(join(tmpdir(), 'publish-test-'));
+  const dir = tempDirSync('publish-test-');
   mkdirSync(join(dir, 'status'));
   const file = join(dir, 'status', 'demo.json');
   writeFileSync(file, '{"project":"demo"}');
@@ -212,7 +212,7 @@ test('status publish: a failed sync remembers which broken files were already an
 });
 
 function rcFixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'rc-names-'));
+  const dir = tempDirSync('rc-names-');
   const work = join(dir, 'work');
   for (const name of ["odd'name", '--some-option', 'plain-name']) mkdirSync(join(work, name, '.git'), { recursive: true });
   return { dir, work };
@@ -238,7 +238,7 @@ test('rc.sh: only plain folder names can be opened', () => {
 });
 
 test('rc-session.sh: the name is bound to --remote-control and a dash name is refused', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rc-session-'));
+  const dir = tempDirSync('rc-session-');
   const run = (name) => spawnSync('bash', [join(root, 'scripts/rc-session.sh'), name, '--permission-mode', 'auto'], {
     cwd: dir, env: { ...process.env, RC_DRY_RUN: '1', CLAUDE_CONFIG_DIR: dir }, encoding: 'utf8',
   });

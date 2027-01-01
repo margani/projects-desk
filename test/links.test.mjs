@@ -1,11 +1,11 @@
 // Schema v2: each project lists its own extra links as [{label, url}].
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { CURRENT_SCHEMA_VERSION, loadStatus, validateStatus } from '../scripts/lib/schema.mjs';
 import { build } from '../scripts/build.mjs';
+import { tempDirSync } from './helpers/tmp.mjs';
 
 const v1 = () => ({
   schema_version: 1,
@@ -72,7 +72,7 @@ test('a newer schema than the dashboard knows is reported', () => {
 });
 
 test('links render as buttons; v1 rows say they need migrating', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'dash-links-'));
+  const dir = tempDirSync('dash-links-');
   await mkdir(path.join(dir, 'status'));
   await writeFile(path.join(dir, 'status/demo.json'), JSON.stringify({
     ...v2(),
